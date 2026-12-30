@@ -17,3 +17,10 @@ Files: `src/map/compound.ts` (what was added to the fort), `src/map/khyberMap.ts
 1. The rescue: rooms and doors in the fort, freeing the airmen, one who must be carried or helped, getting them out under fire.
 2. A map of about 4 × 4 km. The 4 m grid would grow about eightfold, so test loading time and memory on a phone before building on it.
 3. More ways in, other weather, a different layout of guards each time.
+
+### The rescue: proposed 2026-12-30, not yet approved by the owner
+Full proposal: https://claude.ai/artifact/TPQhkBJnWUnXRScSDURQVQ
+- A second mission beside the present one. One man goes in, the other covers from the hill. Pilot outside under the lamp and able to walk; navigator wounded, in one of three rooms, and carried at about 1.2 m/s.
+- The house (9 × 8 m) becomes two rooms; a new low building against the west wall holds the radio room and a store. Doors at offsets from the fort: (5.6, −2), (10.2, −10), (−13, 2), radio (−13, −4). Checked with `space.sight`: all but the second are seen from both tested firing positions.
+- Path from the house to the present meeting places is about 900 m: 14–16 minutes carrying. Level, hidden pick-ups found by calculation, not walked: (−444, −200), 335 m; (−76, −104), 410 m.
+- Rooms need a finer walking grid inside the fort: `PathFinder` works on 4 m cells and a house blocks them. Boxes stand on the ground, so lintels and roofs need a raised box in `space.ray`.

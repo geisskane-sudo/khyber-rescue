@@ -14,5 +14,8 @@ Files: `src/main.ts` (controls, loop, menus), `src/ui/hud.ts` (sights, compass, 
 - Look speed by touch was set by guess (`turn` in `main.ts`).
 - `Object.assign(window, { __kr })` is for the tests; leave it.
 
+## Next
+- For the rescue (proposed, not yet approved; see `mission.md`): one "use" key and touch button (doors, freeing, lifting), shown only when something is in reach; orders to more than one man.
+
 ## Tests
 `tests/keys.mjs` and `tests/phone.mjs`, both after any change here.

@@ -15,3 +15,4 @@ Files: `src/sim/mate.ts` (the man you are not), `src/sim/man.ts` (stance, hit sh
 1. Let the squad be any size; choose which man to become and which to order.
 2. Cover: pick a spot behind a wall or rock from the known threat; fall back; cover each other's moves.
 3. Rifleman, medic, breacher, one at a time, each with one thing only he can do.
+- For the rescue (proposed, not yet approved; see `mission.md`): a "cover me" order, by which the man on the hill shoots guards about to find you and warns you by radio; airmen who can be told to follow or stay.

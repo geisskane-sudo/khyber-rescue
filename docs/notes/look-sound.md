@@ -15,5 +15,8 @@ Files: `src/render/` and `src/ui/sound.ts`.
 - Smoothness has never been measured on a real graphics card or phone from here; ask the owner.
 - `meshes.ts` still holds unused figure and gun builders from Khyber.
 
+## Next
+- For the rescue (proposed, not yet approved; see `mission.md`): rooms seen from inside, doors and their sounds, a man being carried; later a helicopter.
+
 ## Tests
 `tests/look.mjs [names]` takes pictures to /tmp/kr. Look at them; there is no automatic check.

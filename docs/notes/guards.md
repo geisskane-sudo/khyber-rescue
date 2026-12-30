@@ -15,5 +15,8 @@ Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` 
 - They do not flank, cover each other, treat wounded, or use torches.
 - `thinkT` is set to a huge number in some browser tests to blind them; keep that working.
 
+## Next
+- For the rescue (proposed, not yet approved; see `mission.md`): being seen close up must be survivable; guards who use doors and rooms, and one who takes the pilot indoors at the alarm.
+
 ## Tests
 `tests/sim.ts` sections 1, 5 and 7; `tests/play.ts` for the mission as a whole.
