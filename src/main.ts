@@ -111,7 +111,7 @@ function pad() {
   if (sc) { const c = w.call && w.time - w.call.t < 60 ? w.call : null, W = sn ? m.dialRight * 1000 : 0; put('d-up', `Up ${(m.dialUp * 1000).toFixed(1)}`); put('d-wind', sn ? `${Math.abs(W) < 0.05 ? 'Wind 0' : `${Math.abs(W).toFixed(1)} ${W < 0 ? 'left' : 'right'}`}` : w.windCall ? `${Math.abs(w.windCall).toFixed(1)} from ${w.windCall > 0 ? 'left' : 'right'}` : 'Wind 0'); put('d-zoom', `${power().toFixed(power() < 5 ? 1 : 0)}×`); put('dial-t', c ? `${Math.round(c.range)} m, up ${c.up.toFixed(1)}, ${Math.abs(c.wind) < 0.05 ? 'no wind' : `${Math.abs(c.wind).toFixed(1)} ${c.wind < 0 ? 'left' : 'right'}`}` : 'Press Range on a target'); }
 }
 function touches() {
-  const T = new Map<number, { x: number; y: number; stick: boolean }>(), st0 = { x: 0, y: 0 }, R = 52, stick = $('stick'), knob = stick.firstElementChild as HTMLElement; let gap = 0;
+  const T = new Map<number, { x: number; y: number; stick: boolean; wait?: boolean }>(), st0 = { x: 0, y: 0 }, R = 44, stick = $('stick'), knob = stick.firstElementChild as HTMLElement; let gap = 0;
   const drop = (id: number) => { if (T.get(id)?.stick) { thumb.x = thumb.y = 0; thumb.run = false; stick.classList.add('hidden'); } T.delete(id); gap = 0; };
   cv.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || mode !== 'play') return; e.preventDefault(); more = false; try { cv.setPointerCapture(e.pointerId); } catch { /* it has gone already */ }
@@ -119,9 +119,13 @@ function touches() {
     if (s) { st0.x = e.clientX; st0.y = e.clientY; stick.style.left = `${e.clientX}px`; stick.style.top = `${e.clientY}px`; knob.style.transform = ''; stick.classList.remove('hidden'); }
   });
   const slide = (e: PointerEvent) => {
-    const t = T.get(e.pointerId); if (!t || mode !== 'play') return; const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
-    if (t.stick) { const x = (e.clientX - st0.x) / R, y = (e.clientY - st0.y) / R, l = Math.hypot(x, y), k = l > 1 ? 1 / l : 1; thumb.x = l < 0.18 ? 0 : x * k; thumb.y = l < 0.18 ? 0 : y * k; thumb.run = l > 1.35 && y < -0.6; knob.style.transform = `translate(${x * k * R}px, ${y * k * R}px)`; stick.classList.toggle('run', thumb.run); return; }
-    const L = [...T.values()].filter(q => !q.stick); if (L.length === 2 && scoped()) { const g = Math.hypot(L[0].x - L[1].x, L[0].y - L[1].y); if (gap) zoom(g / gap); gap = g; return; } turn(dx, dy);
+    const t = T.get(e.pointerId); if (!t || mode !== 'play') return; const dx = e.clientX - t.x, dy = e.clientY - t.y; if (t.wait) { if (Math.hypot(dx, dy) < 10) return; t.wait = false; t.x = e.clientX; t.y = e.clientY; return; } t.x = e.clientX; t.y = e.clientY;
+    if (t.stick) {
+      // a thumb that goes well past the ring brings the ring along, so there is always room to push and to come back
+      const far = Math.hypot(e.clientX - st0.x, e.clientY - st0.y) / R; if (far > 1.25) { const q = 1 - 1.25 / far; st0.x += (e.clientX - st0.x) * q; st0.y += (e.clientY - st0.y) * q; stick.style.left = `${st0.x}px`; stick.style.top = `${st0.y}px`; }
+      const x = (e.clientX - st0.x) / R, y = (e.clientY - st0.y) / R, l = Math.hypot(x, y), k = l > 1 ? 1 / l : 1; thumb.x = l < 0.18 ? 0 : x * k; thumb.y = l < 0.18 ? 0 : y * k; thumb.run = l > (thumb.run ? 0.85 : 1.08) && y < -0.5 * l; knob.style.transform = `translate(${x * k * R}px, ${y * k * R}px)`; stick.classList.toggle('run', thumb.run); return;
+    }
+    const L = [...T.values()].filter(q => !q.stick && !q.wait); if (L.length === 2 && scoped()) { const g = Math.hypot(L[0].x - L[1].x, L[0].y - L[1].y); if (gap) zoom(g / gap); gap = g; return; } turn(dx, dy);
   };
   cv.addEventListener('pointermove', slide); for (const n of ['pointerup', 'pointercancel'] as const) cv.addEventListener(n, e => drop(e.pointerId));
   // the fire button: press it, and slide on it to keep the aim
@@ -129,6 +133,8 @@ function touches() {
   hold('t-fire', () => { if (glass) world.send(); else fire = true; }, () => { fire = false; }); hold('t-steady', () => { steady = true; }, () => { steady = false; });
   document.querySelectorAll<HTMLElement>('#touch [data-k]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); const k = b.dataset.k!; press(k); if (k !== 'More' && k !== 'KeyQ') more = false; }));
   $('other').addEventListener('pointerdown', e => { const i = (e.target as HTMLElement).closest<HTMLElement>('[data-man]')?.dataset.man; if (mode === 'play' && i) { e.preventDefault(); world.pick(world.squad[+i]); } });
+  // a thumb resting on one of the lower buttons can still slide to look round
+  document.querySelectorAll<HTMLElement>('.t-act [data-k]').forEach(b => { b.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') T.set(e.pointerId, { x: e.clientX, y: e.clientY, stick: false, wait: true }); }); b.addEventListener('pointermove', slide); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) b.addEventListener(n, e => drop(e.pointerId)); });
   document.querySelectorAll<HTMLElement>('#touch [data-hold], #touch [data-zoom]').forEach(b => { let h = 0; const go = () => b.dataset.hold ? press(b.dataset.hold, true) : zoom(b.dataset.zoom === '1' ? 1.08 : 1 / 1.08), stop = () => { clearInterval(h); h = 0; }; b.addEventListener('pointerdown', e => { e.preventDefault(); stop(); go(); const t0 = performance.now(); h = window.setInterval(() => { if (mode !== 'play') stop(); else if (performance.now() - t0 > 350) go(); }, 70); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave'] as const) b.addEventListener(n, stop); });
   const begun = () => { if (!isTouch()) { document.documentElement.classList.add('touch'); if (mode === 'play') show('touch', !paper.open); } }; if (matchMedia('(pointer: coarse)').matches) { begun(); mag = { rifle: 12, carbine: 2, glass: 14 }; } window.addEventListener('touchstart', begun, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { T.clear(); thumb.x = thumb.y = 0; thumb.run = steady = false; stick.classList.add('hidden'); if (mode === 'play' && !paper.open) pause(true); } }); for (const n of ['gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault());

@@ -93,7 +93,8 @@ export class World {
     this.move(m, dx * v, dz * v, dt);
     // the sights are never still: worse standing, tired or hurt; holding the breath steadies them for a few seconds
     const hold = q.steady && m.aim && m.breath > 0 && m.speed < 0.2; m.breath = clamp(m.breath + (hold ? -dt : dt * 0.6), 0, 6);
-    const amp = (m.low > 1.6 ? 0.00035 : m.low > 0.6 ? 0.0018 : 0.0042) * (1 + (100 - m.wind) / 35) * (m.hp < 60 ? 1.6 : 1) * (hold ? 0.18 : 1) * (1 + m.speed * 3) * (1 + m.suppressed);
+    // this swings the view too, so it only comes on in full with the sights up: running must not turn your head
+    const up = this.optic ? 1 : m.aimK, amp = (0.25 + 0.75 * up) * (m.low > 1.6 ? 0.00035 : m.low > 0.6 ? 0.0018 : 0.0042) * (1 + (100 - m.wind) / 35 * up) * (m.hp < 60 ? 1.6 : 1) * (hold ? 0.18 : 1) * (1 + m.speed * 3 * up) * (1 + m.suppressed);
     const t = this.time; this.sway.x = amp * (Math.sin(t * 1.1) + 0.6 * Math.sin(t * 2.37 + 1) + 0.2 * Math.sin(t * 6.1)); this.sway.y = amp * (Math.sin(t * 0.83 + 2) + 0.7 * Math.sin(t * 1.9) + 0.2 * Math.sin(t * 7.3));
     const press = q.fire && !this.held; this.held = q.fire;
     if (q.fire && (press || m.weapon.auto)) {

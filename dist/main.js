@@ -3434,7 +3434,7 @@ var World = class {
     this.move(m, dx * v, dz * v, dt);
     const hold = q.steady && m.aim && m.breath > 0 && m.speed < 0.2;
     m.breath = clamp(m.breath + (hold ? -dt : dt * 0.6), 0, 6);
-    const amp = (m.low > 1.6 ? 35e-5 : m.low > 0.6 ? 18e-4 : 42e-4) * (1 + (100 - m.wind) / 35) * (m.hp < 60 ? 1.6 : 1) * (hold ? 0.18 : 1) * (1 + m.speed * 3) * (1 + m.suppressed);
+    const up = this.optic ? 1 : m.aimK, amp = (0.25 + 0.75 * up) * (m.low > 1.6 ? 35e-5 : m.low > 0.6 ? 18e-4 : 42e-4) * (1 + (100 - m.wind) / 35 * up) * (m.hp < 60 ? 1.6 : 1) * (hold ? 0.18 : 1) * (1 + m.speed * 3 * up) * (1 + m.suppressed);
     const t = this.time;
     this.sway.x = amp * (Math.sin(t * 1.1) + 0.6 * Math.sin(t * 2.37 + 1) + 0.2 * Math.sin(t * 6.1));
     this.sway.y = amp * (Math.sin(t * 0.83 + 2) + 0.7 * Math.sin(t * 1.9) + 0.2 * Math.sin(t * 7.3));
@@ -8002,7 +8002,7 @@ function pad() {
   }
 }
 function touches() {
-  const T = /* @__PURE__ */ new Map(), st0 = { x: 0, y: 0 }, R = 52, stick = $2("stick"), knob = stick.firstElementChild;
+  const T = /* @__PURE__ */ new Map(), st0 = { x: 0, y: 0 }, R = 44, stick = $2("stick"), knob = stick.firstElementChild;
   let gap = 0;
   const drop = (id) => {
     if (T.get(id)?.stick) {
@@ -8036,18 +8036,33 @@ function touches() {
     const t = T.get(e.pointerId);
     if (!t || mode !== "play") return;
     const dx = e.clientX - t.x, dy = e.clientY - t.y;
+    if (t.wait) {
+      if (Math.hypot(dx, dy) < 10) return;
+      t.wait = false;
+      t.x = e.clientX;
+      t.y = e.clientY;
+      return;
+    }
     t.x = e.clientX;
     t.y = e.clientY;
     if (t.stick) {
+      const far = Math.hypot(e.clientX - st0.x, e.clientY - st0.y) / R;
+      if (far > 1.25) {
+        const q = 1 - 1.25 / far;
+        st0.x += (e.clientX - st0.x) * q;
+        st0.y += (e.clientY - st0.y) * q;
+        stick.style.left = `${st0.x}px`;
+        stick.style.top = `${st0.y}px`;
+      }
       const x = (e.clientX - st0.x) / R, y = (e.clientY - st0.y) / R, l = Math.hypot(x, y), k = l > 1 ? 1 / l : 1;
       thumb.x = l < 0.18 ? 0 : x * k;
       thumb.y = l < 0.18 ? 0 : y * k;
-      thumb.run = l > 1.35 && y < -0.6;
+      thumb.run = l > (thumb.run ? 0.85 : 1.08) && y < -0.5 * l;
       knob.style.transform = `translate(${x * k * R}px, ${y * k * R}px)`;
       stick.classList.toggle("run", thumb.run);
       return;
     }
-    const L = [...T.values()].filter((q) => !q.stick);
+    const L = [...T.values()].filter((q) => !q.stick && !q.wait);
     if (L.length === 2 && scoped()) {
       const g = Math.hypot(L[0].x - L[1].x, L[0].y - L[1].y);
       if (gap) zoom(g / gap);
@@ -8101,6 +8116,13 @@ function touches() {
       e.preventDefault();
       world.pick(world.squad[+i]);
     }
+  });
+  document.querySelectorAll(".t-act [data-k]").forEach((b) => {
+    b.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse") T.set(e.pointerId, { x: e.clientX, y: e.clientY, stick: false, wait: true });
+    });
+    b.addEventListener("pointermove", slide);
+    for (const n of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(n, (e) => drop(e.pointerId));
   });
   document.querySelectorAll("#touch [data-hold], #touch [data-zoom]").forEach((b) => {
     let h = 0;
