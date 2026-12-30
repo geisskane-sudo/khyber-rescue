@@ -254,6 +254,8 @@ void main() {
     vec2 o = aLeaf.xy * iScale.x * mix(0.5, 1.0, full); o = vec2(o.x - o.y * fl * 0.17, o.y + o.x * fl * 0.17);
     wp += right * o.x + over * o.y;
   }
+  // newly shown leaves start in the darker tone of the plain crown they replace
+  if (code >= 0) col *= mix(vec3(0.6, 0.57, 0.68), vec3(1.0), smoothstep(uNear, uNear * 5.0, iScale.y * uEye.w / max(length(iPos - uEye.xyz), 1.0)));
   vNor = normalize(vec3(aNor.x * c + aNor.z * s, aNor.y, -aNor.x * s + aNor.z * c));
   vCol = col * iTint; vPos = wp;
   gl_Position = uVP * vec4(wp, 1.0);
@@ -438,16 +440,16 @@ void main() { o = vCol; }`;
 // ripples are worked out in the stream's own coordinates (s along it, n across) and carried down it with time.
 
 
-/** a piece of a man or his gear: a unit shape placed by a 3 x 4 matrix. iCol.w: 0 plain, 1 camouflage, 2 glowing, 3 steel */
+/** a piece of a man or his gear: a unit shape placed by a 3 x 4 matrix. aTint and iCol: see shapes.ts */
 export const LIMB_VS = /* glsl */`#version 300 es
-layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor;
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aTint;
 layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC; layout(location=7) in vec4 iCol;
 uniform mat4 uVP; out vec3 vNor; out vec4 vCol; out vec3 vPos; out vec3 vAt;
 void main() {
   vec3 x = vec3(iA.x, iB.x, iC.x), y = vec3(iA.y, iB.y, iC.y), z = vec3(iA.z, iB.z, iC.z), o = vec3(iA.w, iB.w, iC.w);
   vec3 wp = o + x * aPos.x + y * aPos.y + z * aPos.z;
   vNor = normalize(x * aNor.x / dot(x, x) + y * aNor.y / dot(y, y) + z * aNor.z / dot(z, z));
-  vCol = iCol; vPos = wp; vAt = vec3(aPos.x * length(x), aPos.y * length(y), aPos.z * length(z)); gl_Position = uVP * vec4(wp, 1.0);
+  vCol = aTint.w < 0.0 ? vec4(iCol.rgb * aTint.rgb, floor(iCol.w + 0.01)) : aTint; vPos = wp; vAt = vec3(aPos.x * length(x), aPos.y * length(y), aPos.z * length(z)) + fract(iCol.w + 0.01) * 7.0; gl_Position = uVP * vec4(wp, 1.0);
 }`;
 export const LIMB_FS = /* glsl */`#version 300 es
 precision highp float;
@@ -459,33 +461,41 @@ float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 void main() {
   if (vCol.w > 1.5 && vCol.w < 2.5) { o = vec4(vCol.rgb, 1.0); return; }
   vec3 n = normalize(vNor), c = vCol.rgb;
-  if (vCol.w > 0.5 && vCol.w < 1.5) { // broken shapes of dark green, brown and pale sand over the cloth's own colour
-    float a = vn(vAt * vec3(13.0, 8.0, 13.0) + 3.0), b = vn(vAt * vec3(17.0, 11.0, 17.0) + 19.0), d = vn(vAt * vec3(30.0, 18.0, 30.0) + 41.0);
-    c = mix(c, vec3(0.24, 0.27, 0.17), smoothstep(0.52, 0.57, a)); c = mix(c, vec3(0.3, 0.22, 0.15), smoothstep(0.6, 0.64, b)); c = mix(c, vec3(0.62, 0.56, 0.42), smoothstep(0.76, 0.79, d));
+  float m = floor(vCol.w + 0.5), px = length(fwidth(vAt)); bool soft = m < 1.5; // cloth, plain or patterned
+  if (m == 1.0) { // small broken shapes of olive, brown and pale sand over the cloth's own colour
+    float a = vn(vAt * vec3(22.0, 20.0, 22.0) + 3.0), b = vn(vAt * vec3(30.0, 26.0, 30.0) + 19.0), d = vn(vAt * vec3(60.0, 52.0, 60.0) + 41.0);
+    c = mix(c, vec3(0.33, 0.35, 0.22), smoothstep(0.5, 0.58, a)); c = mix(c, vec3(0.3, 0.23, 0.155), smoothstep(0.62, 0.68, b)); c = mix(c, vec3(0.57, 0.52, 0.39), smoothstep(0.74, 0.79, d));
   }
-  if (vCol.w < 1.5) c *= 0.88 + 0.2 * vn(vAt * 70.0) + 0.06 * sin(vAt.y * 60.0 + vn(vAt * 9.0) * 8.0); // weave and creases
+  if (px < 0.012) { // close enough to see the stuff itself: folds and weave in cloth, a little unevenness in the rest
+    float k = 1.0 - smoothstep(0.006, 0.012, px), f = vn(vAt * (soft ? vec3(26.0, 40.0, 26.0) : m == 4.0 ? vec3(120.0) : vec3(90.0)));
+    c *= 1.0 + k * (f - 0.5) * (soft ? 0.3 : m == 4.0 ? 0.12 : 0.16);
+    if (soft) { float w = 1.0 - smoothstep(0.0006, 0.0018, px); c *= 1.0 + w * 0.09 * sin(vAt.x * 2400.0 + vAt.z * 2400.0) * sin(vAt.y * 2400.0); }
+  }
   vec3 l = light(c, n, vPos, 1.0);
-  if (vCol.w > 2.5) { vec3 v = normalize(uCam - vPos); l += uSunCol * pow(max(dot(reflect(-v, n), uSun), 0.0), 30.0) * 0.35 + uSkyCol * pow(1.0 - max(dot(v, n), 0.0), 3.0) * 0.4; }
+  if (m > 2.5) { // what shines, and how much: steel, skin, plastic and paint, glass
+    vec3 v = normalize(uCam - vPos); float s = max(dot(reflect(-v, n), uSun), 0.0), r = pow(1.0 - max(dot(v, n), 0.0), 3.0);
+    if (m == 3.0) l += uSunCol * pow(s, 34.0) * 0.42 + uSkyCol * r * 0.4; else if (m == 4.0) l += uSunCol * pow(s, 9.0) * 0.045 + vec3(0.5, 0.18, 0.1) * uSkyCol * r * 0.18; else if (m == 5.0) l += uSunCol * pow(s, 14.0) * 0.1 + uSkyCol * r * 0.18; else l += uSunCol * pow(s, 120.0) * 1.2 + mix(uGndCol, uSkyCol, reflect(-v, n).y * 0.5 + 0.5) * (0.12 + r * 0.7);
+  }
   o = vec4(l, 1.0);
 }`;
 /** dry grass: blades that lean and shiver with the wind, so it can be read there */
 export const GRASS_VS = /* glsl */`#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aTip;
 layout(location=4) in vec4 iPos; layout(location=5) in vec4 iSize;
-uniform mat4 uVP; uniform vec4 uWind; out vec3 vPos; out float vTip; out float vTone;
+uniform mat4 uVP; uniform vec4 uWind; uniform vec3 uCam; uniform float uReach; out vec3 vPos; out float vTip; out float vTone;
 void main() {
-  float c = cos(iPos.w), s = sin(iPos.w); vec3 p = aPos * vec3(iSize.y, iSize.x, iSize.y);
+  float d = distance(uCam.xz, iPos.xz), r = uReach * iSize.w, grow = 1.0 - smoothstep(r * 0.6, r, d); if (grow <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float c = cos(iPos.w), s = sin(iPos.w); vec3 p = aPos * vec3(iSize.y, iSize.x * grow, iSize.y) * vec3(1.0 + d * 0.012, 1.0, 1.0 + d * 0.012);
   vec3 wp = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iPos.xyz;
-  float along = dot(iPos.xz, uWind.xy), t = uWind.w, g = 0.55 + 0.45 * sin(along * 0.35 - t * 2.6 + sin(iPos.x * 0.2) * 2.0), b = aTip.x * aTip.x * iSize.x * uWind.z;
+  float along = dot(iPos.xz, uWind.xy), t = uWind.w, g = 0.55 + 0.45 * sin(along * 0.35 - t * 2.6 + sin(iPos.x * 0.2) * 2.0), b = aTip.x * aTip.x * iSize.x * grow * uWind.z;
   wp.xz += uWind.xy * b * (0.55 * g + 0.12 * sin(t * 9.0 + iSize.z * 40.0 + aTip.y * 20.0)); wp.y -= b * 0.18 * g;
   vPos = wp; vTip = aTip.x; vTone = iSize.z; gl_Position = uVP * vec4(wp, 1.0);
 }`;
 export const GRASS_FS = /* glsl */`#version 300 es
 precision highp float;
-in vec3 vPos; in float vTip; in float vTone; out vec4 o; uniform float uReach;
+in vec3 vPos; in float vTip; in float vTone; out vec4 o;
 ${LIGHT}
 void main() {
-  float d = length(uCam.xz - vPos.xz); if (d > uReach * (0.72 + 0.28 * vTone)) discard;
   o = vec4(light(mix(vec3(0.4, 0.33, 0.2), mix(vec3(0.72, 0.6, 0.36), vec3(0.56, 0.55, 0.3), vTone), vTip) , vec3(0.0, 1.0, 0.0), vPos, 1.0), 1.0);
 }`;
 /** the finished picture: grading for the bare eye, or an image tube's green phosphor, sparkle and halo */

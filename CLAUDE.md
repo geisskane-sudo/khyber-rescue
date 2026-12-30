@@ -60,7 +60,7 @@ Working order from here. The owner chose random places first, then the walk in, 
 - `core/`, `terrain/`, `map/khyberMap.ts`, `render/{gl,meshes,foliage,crops}.ts`: from Khyber 1879 (`terrain/pathfind.ts`: nobody climbs high walls). `meshes.ts` still holds unused figure and gun builders.
 - `map/compound.ts`: what was added to the Old Fort, the guards' posts and routes, lamps, ways in and out.
 - `sim/world.ts`: 60 Hz step, the player's man, movement, bullets, spotter's calls, mission. `space.ts`: exact rays against drawn ground, walls, rocks. `ballistics.ts`: weapons, G7 drag, `solve`, range card. `wind.ts`. `man.ts`: stance, hit shapes. `guards.ts`: sight, hearing, moods (routine, suspicious, alert, search). `mate.ts`: the man you are not.
-- `render/renderer.ts`: from Khyber, cut down; lamps, grass, night vision added. `bodies.ts`: men and weapons from simple shapes on a computed skeleton, also your own hands. `puffs.ts`: smoke, dust, tracer. `eye.ts`: camera.
+- `render/renderer.ts`: from Khyber, cut down; lamps, grass, night vision added. `shapes.ts` and `gear.ts`: the parts men and weapons are made of. `bodies.ts`: those parts on a computed skeleton, also your own hands. `puffs.ts`: smoke, dust, tracer. `eye.ts`: camera.
 - `ui/`: `hud.ts` (sights, compass, text), `map.ts` (paper map), `sound.ts` (all sounds made in code), `settings.ts`. `main.ts`: controls and loop; `press()` serves keys and touch buttons alike, `touches()` and `pad()` the touch screen (buttons in `index.html` `#touch`, class `touch` on the root). A new key needs a button too.
 
 ## Conventions
