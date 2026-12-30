@@ -9,6 +9,29 @@ A first-person sniper-and-spotter game in a browser, on the Khyber map of the ow
 - The aim of the whole game: rescue downed airmen from a compound. Work in stages; ask before large additions.
 - Replies are read on a phone: lead with the answer, keep it short. The game is played on a computer and, since 2026-12-30 (owner), on a phone by touch.
 
+- First verdict (2026-12-30): "Great fun." Work now goes on in a Claude project, one thread to each area.
+
+## Threads and areas
+Each thread keeps to one area. At the start read this file and that area's notes, and no others unless the task needs them.
+
+| Thread | Notes | Mostly works in |
+|---|---|---|
+| Planning and playtests | this file | the notes; small fixes only |
+| Squad and orders | `docs/notes/squad.md` | `sim/mate.ts`, `sim/man.ts` |
+| Shooting and wind | `docs/notes/shooting.md` | `sim/ballistics.ts`, `sim/wind.ts` |
+| Guards | `docs/notes/guards.md` | `sim/guards.ts` |
+| Compound, map and mission | `docs/notes/mission.md` | `map/`, `terrain/` |
+| Look and sound | `docs/notes/look-sound.md` | `render/`, `ui/sound.ts` |
+| Controls and screen | `docs/notes/controls.md` | `main.ts`, `ui/`, `index.html`, `styles.css` |
+
+`sim/world.ts` is shared by all: keep changes there small and to the point. If a task needs real work in another area, say so and leave a line under "Next" in that area's notes.
+
+### Working alongside other threads
+1. Start: get the newest `main` from GitHub. Do not rely on an old copy in the workspace.
+2. Finish a batch: commit, `git pull --rebase origin main`, then rebuild `dist/` and run the tests for the area plus `tests/sim.ts`. If `dist/` conflicts, take either side and rebuild; never merge it by hand.
+3. Push to `main`, then update the artifact from that same build. If `main` moved again before the push, repeat step 2.
+4. Update the area's notes in the same commit: what changed, new weak points, what is next, and the owner's decisions with their date.
+
 ## Stages
 1. **Done 2026-12-30:** sniper and spotter, night / first light / day, two ways in, patrolling guards, real ballistics and wind, compass, map, alarm and reinforcements. Mission: confirm the airmen, kill the commander and radio operator, get out.
 2. Not started: more specialists (rifleman, medic, breacher), better orders and cover for squadmates.
@@ -22,6 +45,7 @@ A first-person sniper-and-spotter game in a browser, on the Khyber map of the ow
 - Browser, with the server running and `PW=/opt/npm-tools/node_modules/x.js`: `node tests/keys.mjs` (keyboard and mouse), `node tests/phone.mjs` (touch, both ways up), `node tests/look.mjs [names]` (pictures to /tmp/kr). `window.__kr` reaches the running game.
 
 ## Where things are (src/)
+(More in each area's notes.)
 - `core/`, `terrain/`, `map/khyberMap.ts`, `render/{gl,meshes,foliage,crops}.ts`: from Khyber 1879 (`terrain/pathfind.ts`: nobody climbs high walls). `meshes.ts` still holds unused figure and gun builders.
 - `map/compound.ts`: what was added to the Old Fort, the guards' posts and routes, lamps, ways in and out.
 - `sim/world.ts`: 60 Hz step, the player's man, movement, bullets, spotter's calls, mission. `space.ts`: exact rays against drawn ground, walls, rocks. `ballistics.ts`: weapons, G7 drag, `solve`, range card. `wind.ts`. `man.ts`: stance, hit shapes. `guards.ts`: sight, hearing, moods (routine, suspicious, alert, search). `mate.ts`: the man you are not.
