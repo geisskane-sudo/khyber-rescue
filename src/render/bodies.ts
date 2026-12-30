@@ -123,7 +123,7 @@ export class Bodies {
   gather(w: World, cam: Eye, dt: number, hide: boolean) {
     for (const l of [this.data, this.fine, this.hand]) for (const d of l) d.reset(); this.sway += dt; const near = NEAR * cam.proj[5] / 1.6;
     for (const m of w.all()) if (m !== w.me) { this.to = Math.hypot(m.x - cam.ex, m.y + 1 - cam.ey, m.z - cam.ez) < near ? this.fine : this.data; this.man(m, w, dt); } this.to = this.data;
-    beasts(this.data, w);
+    beasts(this.data, this.fine, w, b => Math.hypot(b.x - cam.ex, b.y - cam.ey, b.z - cam.ez) < near);
     // the flag on the wall, blown out by the wind there
     { const p = w.map.flag, y = w.space.t.heightAt(p.x, p.z), v = w.wind.at(p.x, p.z, 6, w.time), s = Math.hypot(v.x, v.z), u: V = [v.x / s, 0, v.z / s], lift = clamp(s / 7, 0.05, 1); let a: V = [p.x, y + 5.7, p.z]; for (let i = 0; i < 7; i++) { const wob = Math.sin(this.sway * (3 + s) - i * 1.1) * 0.22 * (i + 1) / 7, d = nrm([u[0] * lift + u[2] * wob, -(1 - lift) * 0.9 - 0.05, u[2] * lift - u[0] * wob]), b = add(a, d, 0.26), z = nrm(crs(d, [0, 1, 0.01])), up = crs(z, d), c: V = mix(a, b, 0.5); this.put(BOX, [d[0] * 0.28, d[1] * 0.28, d[2] * 0.28], [up[0] * 0.95, up[1] * 0.95, up[2] * 0.95], [z[0] * 0.02, z[1] * 0.02, z[2] * 0.02], c, [0.13, 0.17, 0.12]); a = b; } }
     const me = w.me; if (hide || !me.alive) return; this.to = this.hand;

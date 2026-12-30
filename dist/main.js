@@ -3486,9 +3486,9 @@ var Beast = class {
     this.said = 0;
     this.toldT = -99;
     this.fleeT = 0;
-    this.restT = w.rng.range(1, 20);
-    this.thinkT = w.rng.next() * 0.2;
-    this.idleT = w.rng.range(20, 120);
+    this.restT = w.wild.range(1, 20);
+    this.thinkT = w.wild.next() * 0.2;
+    this.idleT = w.wild.range(20, 120);
   }
   /** the line through the body that a bullet can strike, and how thick it is */
   body() {
@@ -3551,7 +3551,7 @@ var Beast = class {
       if (this.voiceT <= 0) {
         this.voice(w, 1);
         this.said++;
-        this.voiceT = this.said % 4 ? 0.35 + w.rng.next() * 0.3 : 1.2 + w.rng.next() * 1.5;
+        this.voiceT = this.said % 4 ? 0.35 + w.wild.next() * 0.3 : 1.2 + w.wild.next() * 1.5;
         if (this.said >= 4 && w.time - this.toldT > 35) {
           this.toldT = w.time;
           drawn(w, this.x + (f.x - this.x) * 0.5, this.z + (f.z - this.z) * 0.5, BARK, 0.95, 3);
@@ -3572,7 +3572,7 @@ var Beast = class {
     }
     this.idleT -= dt;
     if (this.idleT <= 0) {
-      this.idleT = w.rng.range(60, 240);
+      this.idleT = w.wild.range(60, 240);
       this.voice(w, 0.8);
     }
     this.wander(w, 1.1, 8, 50, dt);
@@ -3590,10 +3590,10 @@ var Beast = class {
   /** off he goes, and those beside him with him */
   scare(w, from, k = 0) {
     if (!this.alive || this.kind !== "goat" || this.fleeT > 0 || k > 3) return;
-    const a = Math.atan2(this.x - from.x, this.z - from.z) + (w.rng.next() - 0.5) * 0.9, r = 14 + w.rng.next() * 12;
+    const a = Math.atan2(this.x - from.x, this.z - from.z) + (w.wild.next() - 0.5) * 0.9, r = 14 + w.wild.next() * 12;
     this.goal = { x: this.x + Math.sin(a) * r, z: this.z + Math.cos(a) * r };
-    this.fleeT = 4 + w.rng.next() * 3;
-    if (w.rng.next() < 0.7) this.voice(w, 1);
+    this.fleeT = 4 + w.wild.next() * 3;
+    if (w.wild.next() < 0.7) this.voice(w, 1);
     for (const o of w.beasts) if (o !== this && Math.hypot(o.x - this.x, o.z - this.z) < 6) o.scare(w, from, k + 1);
     if (!k && w.time - this.toldT > 30) {
       for (const o of w.beasts) if (o.kind === "goat" && o.home === this.home) o.toldT = w.time;
@@ -3612,7 +3612,7 @@ var Beast = class {
     }
     this.idleT -= dt;
     if (this.idleT <= 0) {
-      this.idleT = w.rng.range(40, 160);
+      this.idleT = w.wild.range(40, 160);
       this.voice(w, 0.4);
     }
     this.wander(w, 0.6, 5, w.setup.light === "night" ? 90 : 25, dt);
@@ -3621,14 +3621,14 @@ var Beast = class {
     if (this.goal) {
       if (!this.walk(w, this.goal, v, dt) || Math.hypot(this.goal.x - this.x, this.goal.z - this.z) < 0.6) {
         this.goal = null;
-        this.restT = w.rng.range(lo, hi);
+        this.restT = w.wild.range(lo, hi);
       }
       return;
     }
     this.speed = 0;
     this.restT -= dt;
     if (this.restT <= 0) {
-      const a = w.rng.next() * 6.283, r = Math.sqrt(w.rng.next()) * this.roam * 0.6;
+      const a = w.wild.next() * 6.283, r = Math.sqrt(w.wild.next()) * this.roam * 0.6;
       this.goal = { x: this.home.x + Math.sin(a) * r, z: this.home.z + Math.cos(a) * r };
     }
   }
@@ -3663,7 +3663,7 @@ var Beast = class {
 function stock(w) {
   const out = [];
   for (const h of w.map.beasts) for (let i = 0; i < h.n; i++) {
-    const a = w.rng.next() * 6.283, r = h.n > 1 ? Math.sqrt(w.rng.next()) * h.roam * 0.6 : 0, q = w.pf.nearestPassable(h.at.x + Math.sin(a) * r, h.at.z + Math.cos(a) * r, "foot"), b = new Beast(h.kind === "dog" ? "dog" : "goat", q.x, q.z, w.rng.next() * 6.283, h.at, h.roam, w);
+    const a = w.wild.next() * 6.283, r = h.n > 1 ? Math.sqrt(w.wild.next()) * h.roam * 0.6 : 0, q = w.pf.nearestPassable(h.at.x + Math.sin(a) * r, h.at.z + Math.cos(a) * r, "foot"), b = new Beast(h.kind === "dog" ? "dog" : "goat", q.x, q.z, w.wild.next() * 6.283, h.at, h.roam, w);
     w.space.push(b, 0.3);
     b.y = w.space.walkY(b.x, b.z);
     out.push(b);
@@ -3691,6 +3691,8 @@ var World = class {
     this.time = 0;
     this.guards = [];
     this.beasts = [];
+    /** chance for the animals, kept apart so that they do not disturb the rest */
+    this.wild = new Rng(1);
     this.who = 0;
     this.bullets = [];
     this.events = [];
@@ -3762,6 +3764,7 @@ var World = class {
       return m;
     });
     for (const m of this.all()) m.y = this.space.walkY(m.x, m.z);
+    this.wild = new Rng(setup.seed ^ 24301);
     this.beasts = stock(this);
     this.tasks = [
       { id: "confirm", text: "Get eyes on the Old Fort and confirm the airmen are there", done: false },
@@ -6411,8 +6414,8 @@ var unit = (a) => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 var cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-function beasts(data, w) {
-  for (const b of w.beasts) one(data, b, w);
+function beasts(data, fine, w, near) {
+  for (const b of w.beasts) one(near(b) ? fine : data, b, w);
 }
 function one(data, b, w) {
   const dog = b.kind === "dog", coat = dog ? DOGS[b.id % 3] : GOATS[b.id % 4], dark = [coat[0] * 0.6, coat[1] * 0.6, coat[2] * 0.6], s = Math.sin(b.yaw), c = Math.cos(b.yaw), dead = b.alive ? 0 : clamp(b.deadT / 0.4, 0, 1), roll = dead * 1.45, big = (dog ? 1 : 0.92) + b.id % 5 * 0.03;
@@ -6431,7 +6434,7 @@ function one(data, b, w) {
   const ball = (p, r, col) => put2(1, l.map((v) => v * r[0] * big), u.map((v) => v * r[1] * big), f.map((v) => v * r[2] * big), at2(p), col);
   const lie = b.alive ? b.lie : 0, h = lerp(dog ? 0.54 : 0.58, 0.17, lie), walk = clamp(b.speed / 1.2, 0, 1), run = clamp(b.speed / 4, 0, 1), up = b.stir > 0.35 || b.speed > 1 ? 1 : 0;
   const bob = Math.abs(Math.sin(b.phase)) * 0.03 * run, y = h + bob, W = dog ? 0.088 : 0.108, feed = !dog && b.speed < 0.7 && lie < 0.3 && b.alive ? 1 : 0;
-  seg(0, [0, y - 5e-3, 0.24], [0, y + 0.015, -0.28], W * (dog ? 1.25 : 1.45), W * 0.97, coat);
+  seg(0, [0, y - 5e-3, 0.24], [0, y + 0.015, -0.28], W * 0.97, W * (dog ? 1.3 : 1.5), coat);
   ball([0, y - 0.01, 0.22], [W, W * 1.6, 0.17], coat);
   ball([0, y + 0.02, -0.27], [W * 0.95, W * (dog ? 1.2 : 1.4), 0.15], coat);
   for (const x of [1, -1]) for (const z of [1, -1]) {
@@ -6680,7 +6683,7 @@ var Bodies = class {
       this.man(m, w, dt);
     }
     this.to = this.data;
-    beasts(this.data, w);
+    beasts(this.data, this.fine, w, (b) => Math.hypot(b.x - cam.ex, b.y - cam.ey, b.z - cam.ez) < near);
     {
       const p2 = w.map.flag, y = w.space.t.heightAt(p2.x, p2.z), v = w.wind.at(p2.x, p2.z, 6, w.time), s = Math.hypot(v.x, v.z), u = [v.x / s, 0, v.z / s], lift = clamp(s / 7, 0.05, 1);
       let a2 = [p2.x, y + 5.7, p2.z];
