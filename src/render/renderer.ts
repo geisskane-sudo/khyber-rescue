@@ -10,7 +10,8 @@ import { smoothstep, clamp, lerp, mat4, lookAt, ortho, multiply, invert } from '
 import { fbm } from '../core/rng';
 import type { Light, World as Game } from '../sim/world';
 import type { Compound } from '../map/compound';
-import { Bodies, LIMB_ATTR, LIMB_INST, LIMB_N, limbMeshes } from './bodies';
+import { Bodies, LIMB_ATTR, LIMB_INST, LIMB_N } from './bodies';
+import { gearMeshes } from './gear';
 import type { Eye } from './eye';
 import { Puffs } from './puffs';
 import dustUrl from '../../assets/ground_dust.webp';
@@ -62,8 +63,8 @@ export class Renderer {
   private terrainMesh!: GPUMesh; private backdropMesh: GPUMesh | null = null; private props: Prop[] = []; private groves: Grove[] = [];
   private leafTex!: WebGLTexture; private clock = 0; gust = { x: 1, z: 0 };
   private detTex: Partial<Record<'plaster' | 'rock', { tex: WebGLTexture; mean: number[]; scale: number; gain: number }>> = {};
-  private limbs: GPUMesh[]; bodies = new Bodies(); puffs: Puffs;
-  private grass!: GPUMesh; private grassData = new InstanceData(8, 2048); private pebble!: GPUMesh; private pebbleData = new InstanceData(10, 512); private grassAt = { x: 1e9, z: 0 };
+  private limbs: GPUMesh[]; private limbsFine: GPUMesh[]; bodies = new Bodies(); puffs: Puffs;
+  private grass!: GPUMesh; private grassData = new InstanceData(8, 2048); private pebble!: GPUMesh; private pebbleData = new InstanceData(10, 512); private grassAt = { x: 1e9, z: 0 }; private grassFresh = true;
   private pointVAO: WebGLVertexArrayObject; private pointBuf: WebGLBuffer;
   private shadowFB: WebGLFramebuffer | null = null; private shadowTex: WebGLTexture | null = null;
   private lightVP = mat4(); private nearVP = mat4(); private nearOn = false; private invVP = mat4();
@@ -73,7 +74,7 @@ export class Renderer {
   painterly = true; quality: 'high' | 'medium' | 'low' = 'high'; sharp = 1; private slow = 0; private quick = 0; private drops = 0;
   private world: { terrain: Compound['terrain']; map: Compound };
   private lampU = new Float32Array(LAMPS * 4); private lampPow = new Float32Array(LAMPS);
-  stats = { propTris: 0, drawCalls: 0 };
+  stats = { propTris: 0, limbTris: 0, grass: 0, drawCalls: 0 };
   /** a little coarser while the machine cannot keep up, sharp again when it can (called twice a second) */
   adapt(fps: number) {
     this.slow = fps < 40 ? this.slow + 1 : 0; this.quick = fps > 56 ? this.quick + 1 : 0;
@@ -97,7 +98,7 @@ export class Renderer {
     [this.depthTerrain, this.dT] = prog(S.TERRAIN_VS, S.DEPTH_FS, ['uLower']); [this.depthProp, this.dP] = prog(S.PROP_VS, S.DEPTH_FS, []);
     this.emptyVAO = gl.createVertexArray()!; this.puffs = new Puffs(map.terrain);
     this.initShadowMap(); this.buildTerrain(); this.buildProps(); this.initGroundTextures();
-    this.limbs = limbMeshes().map(m => uploadMesh(gl, m, LIMB_ATTR, LIMB_INST));
+    [this.limbs, this.limbsFine] = [false, true].map(f => gearMeshes(f).map(m => uploadMesh(gl, m, LIMB_ATTR, LIMB_INST)));
     this.pointVAO = gl.createVertexArray()!; this.pointBuf = gl.createBuffer()!; gl.bindVertexArray(this.pointVAO); gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuf);
     for (const [l, n, o] of [[0, 3, 0], [1, 1, 12], [2, 4, 16]]) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 32, o); }
     gl.bindVertexArray(null);
@@ -131,16 +132,28 @@ export class Renderer {
     const gb = new MeshBuilder(6); for (let k = 0; k < 9; k++) { const a = k * 2.4, r = 0.05 + (k % 3) * 0.05, h = 0.6 + (k * 37 % 10) / 22, lx = Math.sin(a), lz = Math.cos(a), w = 0.012, x = lx * r, z = lz * r, b = gb.count; gb.vertex(x - lz * w, 0, z + lx * w, 0, k / 9, 0); gb.vertex(x + lz * w, 0, z - lx * w, 0, k / 9, 0); gb.vertex(x + lx * 0.12 - lz * w * 0.7, h * 0.6, z + lz * 0.12 + lx * w * 0.7, 0.6, k / 9, 0); gb.vertex(x + lx * 0.12 + lz * w * 0.7, h * 0.6, z + lz * 0.12 - lx * w * 0.7, 0.6, k / 9, 0); gb.vertex(x + lx * 0.3, h, z + lz * 0.3, 1, k / 9, 0); gb.tri(b, b + 1, b + 2); gb.tri(b + 1, b + 3, b + 2); gb.tri(b + 2, b + 3, b + 4); }
     this.grass = uploadMesh(gl, gb, [{ loc: 0, size: 3 }, { loc: 1, size: 3 }], [{ loc: 4, size: 4 }, { loc: 5, size: 4 }]); this.pebble = uploadMesh(gl, M.buildRockShape(1), PROP_ATTR, PROP_INST);
   }
-  /** grass and loose stones round the eye, always the same ones in the same places; laid afresh as he moves */
-  private strew(x0: number, z0: number) {
-    if (Math.hypot(x0 - this.grassAt.x, z0 - this.grassAt.z) < 5) return; this.grassAt = { x: x0, z: z0 };
-    const t = this.world.terrain, R = this.quality === 'high' ? 46 : 28, C = 0.8, g = this.grassData, p = this.pebbleData; g.reset(); p.reset();
-    const D: Partial<Record<Ground, number>> = { [Ground.Scrub]: 0.62, [Ground.Dirt]: 0.26, [Ground.Field]: 0.5, [Ground.Green]: 0.4, [Ground.Scree]: 0.12, [Ground.Bank]: 0.7, [Ground.Orchard]: 0.6, [Ground.Village]: 0.05 };
-    for (let j = Math.floor((z0 - R) / C); j <= (z0 + R) / C; j++) for (let i = Math.floor((x0 - R) / C); i <= (x0 + R) / C; i++) {
-      const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453, h = s - Math.floor(s), h2 = (h * 97.13) % 1, h3 = (h * 911.7) % 1, x = (i + h2) * C, z = (j + h3) * C, d = Math.hypot(x - x0, z - z0); if (d > R || !t.inBounds(x, z, 2)) continue;
+  /** grass and loose stones round the eye, always the same ones in the same places. Worked out a square at a time and kept, so a few steps cost
+   * little; the shader raises each tuft from nothing as he comes near, so none springs up. Further off they stand thinner and broader */
+  private plots = new Map<string, { g: number[]; p: number[] }>();
+  private get grassReach() { return this.quality === 'high' ? 95 : 45; }
+  private plot(a: number, b: number) {
+    const id = `${a},${b}`; let o = this.plots.get(id); if (o) return o; o = { g: [], p: [] }; if (this.plots.size > 900) this.plots.clear(); this.plots.set(id, o);
+    const t = this.world.terrain, C = 0.8, N = 15, D: Partial<Record<Ground, number>> = { [Ground.Scrub]: 0.62, [Ground.Dirt]: 0.26, [Ground.Field]: 0.5, [Ground.Green]: 0.4, [Ground.Scree]: 0.12, [Ground.Bank]: 0.7, [Ground.Orchard]: 0.6, [Ground.Village]: 0.05 };
+    for (let j = b * N; j < b * N + N; j++) for (let i = a * N; i < a * N + N; i++) {
+      const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453, h = s - Math.floor(s), h2 = (h * 97.13) % 1, h3 = (h * 911.7) % 1, h4 = (h * 5417.3) % 1, x = (i + h2) * C, z = (j + h3) * C; if (!t.inBounds(x, z, 2)) continue;
       const q = t.ground[t.idxAt(x, z)] as Ground, patch = 0.35 + 1.1 * smoothstep(-0.25, 0.3, fbm(x / 9, z / 9, 77, 2)), y = t.heightAt(x, z);
-      if (h < (D[q] ?? 0) * patch) { const o = g.push(); g.arr.set([x, y - 0.03, z, h2 * 6.28, 0.32 + h3 * 0.4, 0.75 + h2 * 0.4, h3, R], o); }
-      else if (d < 24 && h > 0.86) { const o = p.push(), k = 0.05 + h2 * h2 * 0.2, v = 0.95 + h3 * 0.3; p.arr.set([x, y - k * 0.12, z, h3 * 6.28, k * 1.3, k, k, v, v, v], o); }
+      // the last number: the share of the full reach at which this tuft or stone appears
+      if (h < (D[q] ?? 0) * patch) o.g.push(x, y - 0.03, z, h2 * 6.28, 0.32 + h3 * 0.4, 0.75 + h2 * 0.4, h3, 0.3 + 0.7 * h4 * h4);
+      else if (h > 0.86) { const k = 0.05 + h2 * h2 * 0.2, v = 0.95 + h3 * 0.3; o.p.push(x, y - k * 0.12, z, h3 * 6.28, k * 1.3, k, k, v, v, v); }
+    }
+    return o;
+  }
+  private strew(x0: number, z0: number, m: Float32Array) {
+    const S = 12, R = this.grassReach, g = this.grassData, p = this.pebbleData, moved = Math.hypot(x0 - this.grassAt.x, z0 - this.grassAt.z) > 3; if (moved) this.grassAt = { x: x0, z: z0 };
+    this.grassFresh = moved; if (moved) { g.reset(); const A = Math.floor((x0 - R - 3) / S), B = Math.floor((z0 - R - 3) / S); for (let b = B; b * S < z0 + R + 3; b++) for (let a = A; a * S < x0 + R + 3; a++) { const d = Math.hypot(a * S + S / 2 - x0, b * S + S / 2 - z0) - S * 0.71 - 3; if (d > R) continue; const q = this.plot(a, b).g; for (let i = 0; i < q.length; i += 8) { if (Math.hypot(q[i] - x0, q[i + 2] - z0) - 3 > R * q[i + 7]) continue; const o = g.push(); for (let j = 0; j < 8; j++) g.arr[o + j] = q[i + j]; } } }
+    // stones: only those in view, each reaching as far as its size deserves
+    p.reset(); const P = this.quality === 'high' ? 70 : 32; for (let b = Math.floor((z0 - P) / S); b * S < z0 + P; b++) for (let a = Math.floor((x0 - P) / S); a * S < x0 + P; a++) {
+      if (Math.hypot(a * S + S / 2 - x0, b * S + S / 2 - z0) > P + S * 0.71) continue; const q = this.plot(a, b).p; for (let i = 0; i < q.length; i += 10) { const x = q[i], y = q[i + 1], z = q[i + 2], r = P * Math.min(1, 0.3 + (q[i + 5] - 0.05) * 5), k = 1 - smoothstep(r * 0.65, r, Math.hypot(x - x0, z - z0)); if (k < 0.03) continue; const w = m[3] * x + m[7] * y + m[11] * z + m[15]; if (w < -0.5 || Math.abs(m[0] * x + m[4] * y + m[8] * z + m[12]) > w + 1) continue; const o = p.push(), A = p.arr; for (let j = 0; j < 10; j++) A[o + j] = q[i + j]; A[o + 4] *= k; A[o + 5] *= k; A[o + 6] *= k; }
     }
   }
   private readonly snowing = false;
@@ -439,7 +452,7 @@ export class Renderer {
   private drawTrees(cam: Eye, sun?: Float32Array): number {
     const gl = this.gl, shadow = !!sun, m = sun ?? cam.vp, u = shadow ? this.dLf : this.uLf, wind = this.gust, wl = Math.hypot(wind.x, wind.z), px = this.view.px / 1.9;
     // heights in pixels: leaves above the first, plain crowns above the second, nothing below the third
-    const [near, mid] = this.quality === 'high' ? [28, 14] : this.quality === 'medium' ? [55, 24] : [160, 50];
+    const [near, mid] = this.quality === 'high' ? [17, 9] : this.quality === 'medium' ? [55, 24] : [160, 50];
     const sx = Math.hypot(m[0], m[4], m[8]), sy = Math.hypot(m[1], m[5], m[9]);
     gl.useProgram(shadow ? this.depthLeaf : this.progLeaf);
     if (shadow) gl.uniformMatrix4fv(u.uVP, false, m); else this.setLit(u, cam.vp, cam);
@@ -484,7 +497,7 @@ export class Renderer {
   private drawCrops(cam: Eye): number {
     if (!this.cropBlock) return 0;
     const gl = this.gl, u = this.uCr, m = cam.vp, wind = this.gust, wl = Math.hypot(wind.x, wind.z), sx = Math.hypot(m[0], m[4], m[8]), sy = Math.hypot(m[1], m[5], m[9]);
-    const R = this.quality === 'high' ? 70 : this.quality === 'medium' ? 45 : 0;
+    const R = this.quality === 'high' ? 110 : this.quality === 'medium' ? 45 : 0;
     for (const d of this.tuftData) d.reset();
     if (R) for (const p of this.crops) {
       if (Math.hypot(p.x - cam.ex, p.z - cam.ez) > p.r + R) continue;
@@ -656,7 +669,8 @@ export class Renderer {
     if (u.uLamp) { gl.uniform4fv(u.uLamp, this.lampU); gl.uniform1fv(u.uLampPow, this.lampPow); }
   }
   private view = { px: 1 };
-  private drawLimbs(near: boolean) { let c = 0; const D = near ? this.bodies.hand : this.bodies.data; this.limbs.forEach((m, k) => { if (D[k].n) { drawInstanced(this.gl, m, D[k], true); c++; } }); return c; }
+  /** `near`: your own arms and weapon; otherwise all the other men, each in as much detail as he needs */
+  private drawLimbs(near: boolean) { const B = this.bodies; for (const [M, D] of near ? [[this.limbsFine, B.hand]] as const : [[this.limbs, B.data], [this.limbsFine, B.fine]] as const) M.forEach((m, k) => { if (D[k].n) { drawInstanced(this.gl, m, D[k], true); this.stats.limbTris += m.count / 3 * D[k].n; } }); }
   private shadowPass(cam: Eye) {
     const gl = this.gl; if (!this.shadowFB) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFB); gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
@@ -670,7 +684,7 @@ export class Renderer {
   }
   /** `aim`: the ground looked at through a glass, where the wide shadow map is laid; `v`: how the picture is finished */
   render(cam: Eye, w: Game, v: View, aim: { x: number; z: number } | null, dt: number) {
-    const gl = this.gl, t = this.world.terrain; this.clock += dt; if (t.version !== this.boxVer) this.fillBoxes(); this.stats.propTris = 0;
+    const gl = this.gl, t = this.world.terrain; this.clock += dt; if (t.version !== this.boxVer) this.fillBoxes(); this.stats.propTris = this.stats.limbTris = 0;
     const dpr = (this.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)) * this.sharp, cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr)), ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
     if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
     const e = w.me.eye(); this.gust = w.windAt({ x: e.x, y: e.y + 2, z: e.z }); this.view.px = cam.proj[5] * ch / 2 * 1.9;
@@ -694,9 +708,9 @@ export class Renderer {
     gl.useProgram(this.progProp); this.setLit(this.uP, cam.vp, cam); gl.uniform1f(this.uP.uAlpha, 1); gl.uniform1i(this.uP.uDet, 6);
     const det = (k?: 'plaster' | 'rock') => { const d = k && this.detTex[k]; gl.uniform1f(this.uP.uDetOn, d ? 1 : 0); if (d) { gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, d.tex); gl.activeTexture(gl.TEXTURE0); gl.uniform3fv(this.uP.uDetMean, d.mean); gl.uniform1f(this.uP.uDetScale, d.scale); gl.uniform1f(this.uP.uDetGain, d.gain); } };
     for (const p of this.props) if (p.data.n) { const s = this.seeProp(p, cam.vp, 1.2); if (s.n) { det(p.det); drawInstanced(gl, p.mesh, s, true); } }
-    if (this.quality !== 'low') { this.strew(cam.ex, cam.ez); det('rock'); if (this.pebbleData.n) drawInstanced(gl, this.pebble, this.pebbleData, true); }
+    if (this.quality !== 'low') { this.strew(cam.ex, cam.ez, cam.vp); det('rock'); if (this.pebbleData.n) drawInstanced(gl, this.pebble, this.pebbleData, true); }
     this.drawTrees(cam); this.drawCrops(cam); gl.disable(gl.CULL_FACE);
-    if (this.quality !== 'low' && this.grassData.n) { const g = this.gust, L = Math.hypot(g.x, g.z) || 1; gl.useProgram(this.progGrass); this.setLit(this.uG, cam.vp, cam); gl.uniform4f(this.uG.uWind, g.x / L, g.z / L, clamp(L / 6, 0.1, 1.6), this.clock % 3600); gl.uniform1f(this.uG.uReach, this.quality === 'high' ? 44 : 26); drawInstanced(gl, this.grass, this.grassData, true); }
+    if (this.quality !== 'low' && this.grassData.n) { const g = this.gust, L = Math.hypot(g.x, g.z) || 1; gl.useProgram(this.progGrass); this.setLit(this.uG, cam.vp, cam); gl.uniform4f(this.uG.uWind, g.x / L, g.z / L, clamp(L / 6, 0.1, 1.6), this.clock % 3600); gl.uniform1f(this.uG.uReach, this.grassReach); this.stats.grass = this.grassData.n; if (this.grassFresh) drawInstanced(gl, this.grass, this.grassData, true); else { gl.bindVertexArray(this.grass.vao); gl.drawElementsInstanced(gl.TRIANGLES, this.grass.count, this.grass.indexType, 0, this.grassData.n); } }
     // the men
     gl.useProgram(this.progLimb); this.setLit(this.uB, cam.vp, cam); this.drawLimbs(false);
     // smoke, dust, fire, tracers
