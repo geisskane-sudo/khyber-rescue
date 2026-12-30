@@ -15,6 +15,8 @@ A first-person sniper-and-spotter game in a browser, on the Khyber map of the ow
 
 ### Playtests (owner's words, shortened)
 - 2026-12-30, computer: smooth, but grass and the like pop in. Lost, but it was fair. Shooting felt good. Guards a little too accurate from a huge distance. The walk in was a little dull; did not get lost; wants a reason to be careful and go slowly.
+- 2026-12-30, second time, with random places, animals, people and the truck in: "a little bit boring". Too much walking, and one easy solution (shooting from far off). Likes how the game conveys the scale of the landscape: cutting the walking must not lose that.
+  - Measured with the bot, 25 drawn missions by night, firing from over 300 m: 15 minutes in all (middle value), 6 of them walking in, 27 seconds of shooting at the two leaders. Both killed in 21 of 25, the squad hurt before the last of those shots in 2. The danger comes afterwards, on the way out (11 of 25 won). By day the bot, which walks upright, was usually caught.
 
 ## Threads and areas
 Each thread keeps to one area. At the start read this file and that area's notes, and no others unless the task needs them.
