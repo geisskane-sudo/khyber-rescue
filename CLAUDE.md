@@ -40,7 +40,7 @@ Each thread keeps to one area. At the start read this file and that area's notes
 ## Stages
 1. **Done 2026-12-30:** sniper and spotter, night / first light / day, two ways in, patrolling guards, real ballistics and wind, compass, map, alarm and reinforcements. Mission: confirm the airmen, kill the commander and radio operator, get out.
 
-Order from here: **proposed 2026-12-30, the owner has not yet agreed it.**
+Working order from here (not yet confirmed by the owner, 2026-12-30; whether 3 or 4 comes first is being asked in the Compound, map and mission thread):
 
 2. Under way: fairer guards, a squad of three who use cover, less pop-in, better figures, fixes to the controls. Then the owner plays it before more is built.
 3. Randomised missions on the present map, with the dogs, herds, farmers and road patrols that make the walk in dangerous. Everything after this stands on it.
