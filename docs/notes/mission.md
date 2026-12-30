@@ -25,3 +25,11 @@ Full proposal: https://claude.ai/artifact/TPQhkBJnWUnXRScSDURQVQ
 - The house (9 × 8 m) becomes two rooms; a new low building against the west wall holds the radio room and a store. Doors at offsets from the fort: (5.6, −2), (10.2, −10), (−13, 2), radio (−13, −4). Checked with `space.sight`: all but the second are seen from both tested firing positions.
 - Path from the house to the present meeting places is about 900 m: 14–16 minutes carrying. Level, hidden pick-ups found by calculation, not walked: (−444, −200), 335 m; (−76, −104), 410 m.
 - Rooms need a finer walking grid inside the fort: `PathFinder` works on 4 m cells and a house blocks them. Boxes stand on the ground, so lintels and roofs need a raised box in `space.ray`.
+
+### Randomised missions: proposed 2026-12-30, not yet approved by the owner
+Full proposal: https://claude.ai/artifact/V75cYMFzqcqDVRhVQ99auZ
+- Owner, 2026-12-30: the objective and the place should differ each time; civilians and animals that can raise the alarm, and some vehicles; the walk in was a little dull and should give a reason to go slowly; it should play like ARMA or Squad, without large numbers, single player.
+- Suggested: five hand-made places (Old Fort; hamlet (52, 72); farmstead (−163, 15); roadblock at the head of the gorge (−82, −460); camp behind the ridge (190, −415)) and four missions (rescue, kill the leaders, destroy the arms, steal the papers). First step: the present mission at all five places.
+- Calculated, not walked: each place has firing positions on at least three sides at 250–700 m and level, hidden pick-ups 250–620 m away by path. The hamlet has the fewest firing positions.
+- Agreed with Guards: this area says where people, animals and vehicles belong, as data shaped like `posts` with a `kind` (civilian, goats, dog, vehicle) and, for people and vehicles, the place they go to raise the alarm; Guards decides behaviour.
+- For the mortar: help comes by the valley road and gets down 200–300 m short of the place; in a rescue nearly all guards are within 25–35 m of the airmen; the choice of mortar is made at the briefing. Tell the Shooting thread when the owner agrees.
