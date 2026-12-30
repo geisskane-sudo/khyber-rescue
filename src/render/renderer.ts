@@ -698,7 +698,9 @@ export class Renderer {
     LOOK = LOOKS[v.nv ? w.setup.light === 'day' ? 'day' : 'nv' : w.setup.light];
     // lamps and the fire: the nearest few that matter, stronger to the tubes than to the eye
     const day = w.setup.light === 'day'; this.lampPow.fill(0); w.map.lamps.slice(0, LAMPS).forEach((l, i) => { const f = l.fire ? 0.82 + 0.12 * Math.sin(this.clock * 11) + 0.08 * Math.sin(this.clock * 17.3 + 1) : 1; this.lampU.set([l.x, t.heightAt(l.x, l.z) + l.up + (l.fire ? 0.5 : 0), l.z, l.reach], i * 4); this.lampPow[i] = l.power * f * (day ? 0.15 : v.nv ? 0.34 : 1); });
-    const flash = this.puffs.flash; if (flash && !day) { const i = Math.min(LAMPS - 1, w.map.lamps.length); this.lampU.set([flash.x, flash.y, flash.z, 14], i * 4); this.lampPow[i] = flash.k * (v.nv ? 0.8 : 1.6); }
+    // the light of a truck's headlamps on the road before it, in a slot the fort's lamps leave free
+    { const i = w.map.lamps.length, tr = w.trucks.find(q => q.lights); if (tr && !day && i < LAMPS - 1) { const p = tr.out(0, 1.6, 9); this.lampU.set([p.x, p.y, p.z, 22], i * 4); this.lampPow[i] = v.nv ? 0.9 : 2.2; } }
+    const flash = this.puffs.flash; if (flash && !day) { const i = LAMPS - 1; this.lampU.set([flash.x, flash.y, flash.z, 14], i * 4); this.lampPow[i] = flash.k * (v.nv ? 0.8 : 1.6); }
     this.nearOn = !aim; const yaw = cam.yaw + Math.PI; if (aim) this.aimMap(this.lightVP, aim.x, aim.z, yaw, 90); else { this.aimMap(this.lightVP, cam.ex, cam.ez, yaw, 170); this.aimMap(this.nearVP, cam.ex, cam.ez, yaw, 26); }
     if (this.quality === 'high') this.shadowPass(cam); this.ensureSceneFB(cw, ch);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneMS ?? this.sceneFB); gl.viewport(0, 0, cw, ch); gl.clearColor(LOOK.fogAway[0], LOOK.fogAway[1], LOOK.fogAway[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

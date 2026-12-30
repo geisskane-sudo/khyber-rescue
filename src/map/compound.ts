@@ -1,6 +1,6 @@
 // The Khyber map as it stands today in the story: an armed band has moved into the Old Fort and holds two airmen there.
 // The band, the airmen and the operation are invented.
-import { buildKhyberMap, FORT, PATHS } from './khyberMap';
+import { buildKhyberMap, FORT, PATHS, trackX } from './khyberMap';
 import type { MapResult } from './types';
 
 export interface Lamp { x: number; z: number; up: number; reach: number; power: number; fire: boolean }
@@ -10,8 +10,10 @@ export interface Post { name: string; role: 'leader' | 'radio' | 'sentry' | 'pat
 export interface Herd { kind: 'dog' | 'goats'; at: P; n: number; roam: number }
 /** someone who lives here: where he works (one place: he sits there), and the ground before his door */
 export interface Folk { name: string; route: P[]; home?: P }
+/** a truck and its men, who go up and down this road, and how long they halt at each end (s) */
+export interface Run { road: P[]; crew: number; wait: [number, number] }
 export interface Drop { name: string; at: P; rv: P; rvName: string; text: string }
-export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; beasts: Herd[]; folk: Folk[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[]; /** where the commander runs from fire */ shelter: P[]; /** "in the fort" */ at: string }
+export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; beasts: Herd[]; folk: Folk[]; trucks: Run[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[]; /** where the commander runs from fire */ shelter: P[]; /** "in the fort" */ at: string }
 
 const at = (x: number, z: number): P => ({ x: FORT.x + x, z: FORT.z + z });
 export function buildCompound(): Compound {
@@ -55,6 +57,8 @@ export function buildCompound(): Compound {
       { name: 'A farmer', route: [{ x: -150, z: 62 }, { x: -118, z: 20 }, { x: -170, z: 60 }], home: { x: -159.4, z: 4.8 } },
       { name: 'A goatherd', route: [{ x: -388, z: 164 }] }, { name: 'A goatherd', route: [{ x: 318, z: -101 }] },
     ],
+    // (the valley road, from the head of the gorge to well south of the hamlet)
+    trucks: [{ road: Array.from({ length: 116 }, (_, i) => ({ x: trackX(-440 + i * 8), z: -440 + i * 8 })), crew: 4, wait: [60, 200] }],
     drops: [
       { name: 'West', at: { x: -132, z: 276 }, rv: { x: -300, z: 250 }, rvName: 'the bend of the side valley', text: 'You come in on foot from the south-west, by the mouth of the side valley.' },
       { name: 'East', at: { x: 205, z: -66 }, rv: { x: 400, z: -116 }, rvName: 'the head of the eastern valley', text: 'You come in on foot from the south-east, by the lower end of the valley south of the long ridge.' },

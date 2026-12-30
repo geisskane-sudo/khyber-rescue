@@ -11,6 +11,7 @@ import { think, hear, raise } from './guards';
 import { mate } from './mate';
 import { note, peek, spot, type Foe } from './cover';
 import { Beast, stock, startle } from './beasts';
+import { Truck } from './trucks';
 import { alarmed, cuffable, live, settle, tie } from './folk';
 import { pitch } from '../map/places';
 import type { Plan } from './plan';
@@ -19,7 +20,7 @@ export type Light = 'night' | 'dawn' | 'day';
 /** with a plan (`plan.ts`) the mission is a drawn one; without, it is the first mission, at the fort with the airmen */
 export interface Setup { drop: number; light: Light; seed: number; plan?: Plan }
 export interface Bullet extends Shot { by: Man; w: Weapon; t: number; px: number; py: number; pz: number; ox: number; oz: number; aimAt: { man: Man | null; p: P3 } | null; best: { d: number; up: number; right: number; range: number } | null; passed: Set<Man>; tracer: boolean }
-export type GameEvent = { type: 'shot' | 'crack' | 'dust' | 'spark' | 'blood' | 'step' | 'bolt' | 'reload' | 'dry' | 'shout' | 'radio' | 'click' | 'hurt' | 'bark' | 'bleat'; x: number; y: number; z: number; w?: Weapon['id']; mine?: boolean; k?: number };
+export type GameEvent = { type: 'shot' | 'crack' | 'dust' | 'spark' | 'blood' | 'step' | 'bolt' | 'reload' | 'dry' | 'shout' | 'radio' | 'click' | 'hurt' | 'bark' | 'bleat' | 'engine'; x: number; y: number; z: number; w?: Weapon['id']; mine?: boolean; k?: number };
 export interface Say { who: string; text: string; t: number; kind: 'radio' | 'near' | 'info' }
 export interface Call { range: number; up: number; /** wind allowance in mils, + = hold right */ wind: number; man: Man | null; p: P3; t: number }
 export interface Aim { yaw: number; pitch: number }
@@ -29,7 +30,7 @@ export interface Task { id: 'confirm' | 'leader' | 'radio' | 'out'; text: string
 export const STEP = 1 / 60;
 export class World {
   map: Compound; space: Space; wind: Wind; pf: PathFinder; rng: Rng; time = 0; drop: Drop;
-  squad: Man[]; guards: Man[] = []; beasts: Beast[] = []; /** chance for the animals, kept apart so that they do not disturb the rest */ wild = new Rng(1); /** the people who live here; you may be tying one's hands */ folk: Man[] = []; cuffing: { man: Man; by: Man; t: number } | null = null; airmen: Man[]; who = 0; bullets: Bullet[] = []; events: GameEvent[] = []; says: Say[] = [];
+  squad: Man[]; guards: Man[] = []; beasts: Beast[] = []; /** chance for the animals, kept apart so that they do not disturb the rest */ wild = new Rng(1); /** the people who live here; you may be tying one's hands */ folk: Man[] = []; trucks: Truck[] = []; cuffing: { man: Man; by: Man; t: number } | null = null; airmen: Man[]; who = 0; bullets: Bullet[] = []; events: GameEvent[] = []; says: Say[] = [];
   input: Input = { f: 0, r: 0, run: false, yaw: 0, pitch: 0, aim: false, fire: false, steady: false };
   /** swing of the sights, rad */ sway = { x: 0, y: 0 };
   call: Call | null = null; private pending: { t: number; call: Call | null; text: string } | null = null;
@@ -55,7 +56,7 @@ export class World {
     for (let i = 1; i < this.guards.length; i++) { const a = this.guards[i - 1], b = this.guards[i]; if (a.post!.role === 'patrol' && a.name === b.name) { b.brain!.leg = a.brain!.leg; const p = b.post!.route[b.brain!.leg]; b.x = p.x; b.z = p.z; b.brain!.waitT = a.brain!.waitT + 0.8; } }
     this.airmen = this.map.airmen.map((a, i) => { const m = new Man('airman', i ? 'Navigator' : 'Pilot', a.x, a.z, 'ak'); m.sit = true; m.yaw = a.yaw; return m; });
     for (const m of this.all()) m.y = this.space.walkY(m.x, m.z);
-    this.wild = new Rng(setup.seed ^ 0x5eed); this.beasts = stock(this); this.folk = settle(this);
+    this.wild = new Rng(setup.seed ^ 0x5eed); this.beasts = stock(this); this.folk = settle(this); this.trucks = this.map.trucks.map(r => new Truck(r, this)); for (const t of this.trucks) this.guards.push(...t.crew);
     this.tasks = [
       { id: 'confirm', text: 'Get eyes on the Old Fort and confirm the airmen are there', done: false },
       { id: 'leader', text: 'Kill the band\'s commander', done: false }, { id: 'radio', text: 'Kill the radio operator', done: false },
@@ -88,10 +89,10 @@ export class World {
     if (this.result) return;
     const dt = STEP; this.time += dt; this.steer(dt); if (this.time > this.spotT) { this.spotT = this.time + 0.5; spot(this); }
     for (const m of this.squad) if (m !== this.me && m.alive) mate(this, m, dt);
-    for (const g of this.guards) if (g.alive) think(this, g, dt);
+    for (const g of this.guards) if (g.alive && !g.ride) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
     for (const b of this.beasts) b.step(this, dt);
-    for (const f of this.folk) if (f.alive) live(this, f, dt); tie(this, dt);
+    for (const f of this.folk) if (f.alive) live(this, f, dt); tie(this, dt); for (const t of this.trucks) t.step(this, dt);
     this.flight(dt); this.mission(dt);
     if (this.pending && this.time >= this.pending.t) { const p = this.pending; this.pending = null; if (p.call) this.call = { ...p.call, t: this.time }; this.say('Spotter', p.text); }
   }
@@ -174,7 +175,7 @@ export class World {
     const y0 = this.space.y(m.x, m.z), ok = (x: number, z: number) => { if (!t.inBounds(x, z, 4)) return false; const d = Math.hypot(x - m.x, z - m.z) || 1, a = (this.space.y(m.x + (x - m.x) / d * 0.8, m.z + (z - m.z) / d * 0.8) - y0) / 0.8; return a < 1.25 && a > -2.2; };
     const ox = m.x, oz = m.z, nx = m.x + m.vx * dt, nz = m.z + m.vz * dt;
     if (ok(nx, nz)) { m.x = nx; m.z = nz; } else if (ok(nx, m.z)) m.x = nx; else if (ok(m.x, nz)) m.z = nz;
-    this.space.push(m, 0.32); m.speed = Math.hypot(m.x - ox, m.z - oz) / dt; if (m.speed > 0.4) m.way = Math.atan2(m.x - ox, m.z - oz); m.phase += m.speed * dt / (m.speed > 3 ? 1.25 : 0.72) * Math.PI;
+    this.space.push(m, 0.32); for (const t of this.trucks) t.push(m); m.speed = Math.hypot(m.x - ox, m.z - oz) / dt; if (m.speed > 0.4) m.way = Math.atan2(m.x - ox, m.z - oz); m.phase += m.speed * dt / (m.speed > 3 ? 1.25 : 0.72) * Math.PI;
     const q = Math.floor(m.phase / Math.PI); if (q !== m.steps) { m.steps = q; if (m.low < 1.6) this.emit({ type: 'step', x: m.x, y: m.y, z: m.z, mine: m === this.me, k: m.speed }); if (m.squad) hear(this, m.x, m.z, m.speed > 3 ? 38 : m.low > 1.5 ? 3 : m.low > 0.5 ? 6 : 14, 0, m.speed > 3 ? 4 : 2); }
   }
   /** walk a route to (x, z); true when there */
@@ -224,10 +225,11 @@ export class World {
           if (!b.passed.has(m)) { const a = approach(p, b, m.chest(), m.chest()); if (a.d < 40 && (a.t < 1 || a.d < 1.5)) { b.passed.add(m); this.whip(b, m, a.d); } }
         }
         let beast: Beast | null = null; for (const q of this.beasts) if (q.alive && Math.abs(q.x - p.x) < 20 && Math.abs(q.z - p.z) < 20) { const s = q.body(), a = approach(p, b, s.a, s.b); if (a.d < s.r && a.t <= end) { end = a.t; struck = null; beast = q; } }
+        const metal = this.trucks.map(t => ({ t, k: t.struck(p, b) })).find(o => o.k && o.k.t <= end); if (metal) { end = metal.k!.t; struck = null; beast = null; metal.t.hit(b.w.damage, metal.k!.f); live = false; this.emit({ type: 'spark', x: p.x + (b.x - p.x) * end, y: p.y + (b.y - p.y) * end, z: p.z + (b.z - p.z) * end }); if (b.by.squad) for (const g of metal.t.crew) if (g.alive) { g.brain!.nerve += 1; hear(this, g.x, g.z, 1, 0, 1, { x: b.ox, z: b.oz }); } }
         if (b.aimAt) { const t = b.aimAt.man?.alive ? b.aimAt.man.chest() : b.aimAt.p, a = approach(p, b, t, t); if (!b.best || a.d < b.best.d) { const x = p.x + (b.x - p.x) * a.t, y = p.y + (b.y - p.y) * a.t, z = p.z + (b.z - p.z) * a.t, dx = t.x - b.ox, dz = t.z - b.oz, R = Math.hypot(dx, dz); b.best = { d: a.d, up: y - t.y, right: (-(x - t.x) * dz + (z - t.z) * dx) / R, range: R }; } }
         if (beast) { live = false; const x = p.x + (b.x - p.x) * end, z = p.z + (b.z - p.z) * end; beast.kill(Math.atan2(b.vx, b.vz)); this.emit({ type: 'blood', x, y: p.y + (b.y - p.y) * end, z }); startle(this, x, z, 25); alarmed(this, x, z, 25); }
         else if (struck) { live = false; const x = p.x + (b.x - p.x) * end, y = p.y + (b.y - p.y) * end, z = p.z + (b.z - p.z) * end; this.wound(struck, b, part); this.emit({ type: 'blood', x, y, z }); }
-        else if (h) {
+        else if (h && !metal) {
           live = false; this.emit({ type: h.kind === 'ground' ? 'dust' : 'spark', x: h.x, y: h.y, z: h.z, k: b.w.id === 'rifle' ? 1.6 : 1 });
           if (b.by.squad) for (const g of this.guards) if (g.alive && Math.hypot(g.x - h.x, g.z - h.z) < 9) { g.brain!.nerve += 1; g.suppressed = Math.min(1.5, g.suppressed + 0.4); hear(this, g.x, g.z, 1, 0, 1); }
           if (!b.by.squad) for (const m of this.squad) if (Math.hypot(m.x - h.x, m.z - h.z) < 5) m.suppressed = Math.min(1.5, m.suppressed + 0.3);
@@ -308,7 +310,7 @@ export class World {
 
   // ---- the mission ----
   /** the player is never told of it, only hears and sees what follows (owner's decision). The alarm goes up all over the place; the radio starts calling for help */
-  alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); }
+  alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; if (this.guards[1].alive) { const p = this.guards.find(g => g.brain!.last)?.brain!.last; if (p) for (const t of this.trucks) t.send(p); } const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); }
   private mission(dt: number) {
     const T = (id: Task['id']) => this.tasks.find(t => t.id === id) ?? { done: true }, plan = this.setup.plan, leader = this.guards[0], radio = this.guards[1];
     // eyes on the airmen, or on the men you are after: a magnified look held on them for two seconds by whichever man you are

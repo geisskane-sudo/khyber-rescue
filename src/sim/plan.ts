@@ -8,7 +8,7 @@ import type { Space } from './space';
 import { Rng } from '../core/rng';
 
 /** what a mission changes in the map */
-export type Layout = Pick<Compound, 'lamps' | 'posts' | 'airmen' | 'mast' | 'flag' | 'drops' | 'reinforce' | 'yard' | 'crates' | 'shelter' | 'at' | 'beasts' | 'folk'>;
+export type Layout = Pick<Compound, 'lamps' | 'posts' | 'airmen' | 'mast' | 'flag' | 'drops' | 'reinforce' | 'yard' | 'crates' | 'shelter' | 'at' | 'beasts' | 'folk' | 'trucks'>;
 export interface Plan { place: PlaceId; /** the other place it might have been, if you are not told which */ other: PlaceId | null; either: string; layout: Layout; brief: { h: string; t: string }[] }
 export interface Ground { map: Compound; space: Space; pf: PathFinder }
 
@@ -79,13 +79,15 @@ function attempt(g: Ground, r: Rng, want: PlaceId | 'any'): Plan | null {
   const beasts = g.map.beasts.filter(h => D(h.at, PLACES.fort.c) > 40 && D(h.at, start!) > 150); if (r.chance(0.6)) beasts.push({ kind: 'dog', at: S.yard, n: 1, roam: 10 });
   const folk = g.map.folk.filter(f => f.route.every(q => D(q, start!) > 150));
   const crates = [...S.crates, ...(O ? O.crates : [])], two = O ? (r.chance(0.5) ? [S.name, O.name] : [O.name, S.name]) : null;
+  // most times there is a truck on the road, waiting at the end further from you
+  const trucks = r.chance(0.75) ? g.map.trucks.map(q => D(q.road[0], start!) < D(q.road[q.road.length - 1], start!) ? { ...q, road: [...q.road].reverse() } : q) : [];
   return {
-    place: id, other, either: two ? `Find out where the band is: ${two[0]}, or ${two[1]}` : '', layout: { lamps, posts, airmen: [], mast: { x: set.p.x - 1, z: set.p.z - 1.5 }, flag: S.flag, drops: [drop], reinforce: getDown(S.c, end), yard: S.yard, crates, shelter: S.shelter, at: S.at, beasts, folk },
+    place: id, other, either: two ? `Find out where the band is: ${two[0]}, or ${two[1]}` : '', layout: { lamps, posts, airmen: [], mast: { x: set.p.x - 1, z: set.p.z - 1.5 }, flag: S.flag, drops: [drop], reinforce: getDown(S.c, end), yard: S.yard, crates, shelter: S.shelter, at: S.at, beasts, folk, trucks },
     brief: [
       { h: 'Your task', t: 'Kill the band\'s commander and its radio operator, then bring all your men out.' },
       { h: 'Where', t: two ? `They are at one of two places: ${two[0]}, or ${two[1]}. Find out which. A few men hold the other.` : `They are at ${S.name}${id === 'farm' || id === 'camp' ? `, ${whereabouts(g.map, S.c)}` : ''}.` },
       { h: 'The way in', t: drop.text }, { h: 'The way out', t: `Make for the ring on your map, ${whereabouts(g.map, out)}.` },
-      { h: 'The enemy', t: `${men < 11 ? 'About ten men' : 'A dozen men or more'}, some of them on patrol round about. If the radio operator calls for help, expect it up the road from the ${said}.` },
+      { h: 'The enemy', t: `${men < 11 ? 'About ten men' : 'A dozen men or more'}, some of them on patrol round about. If the radio operator calls for help, expect it up the road from the ${said}. They have a truck, which may be out on the valley road.` },
     ],
   };
 }

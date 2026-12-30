@@ -3,6 +3,7 @@ import { WEAPONS, type P3, type Weapon } from './ballistics';
 import type { P, Post } from '../map/compound';
 import type { Cover, Hunt } from './cover';
 import type { Civ } from './folk';
+import type { Truck } from './trucks';
 import { clamp, lerp } from '../core/math';
 
 export type Stance = 0 | 1 | 2; // standing, crouched, lying
@@ -16,7 +17,7 @@ export class Brain {
   /** where he believes the enemy is, and when he last knew it */ last: P | null = null; lastT = -99; moodT = 0; look = 0; lookT = 0;
   thinkT = 0; burst = 0; burstT = 0; shoutT = -1; react = 0; sees: Man | null = null; found = new Set<Man>(); goal: P | null = null; fromHome = false; nerve = 0;
   /** how long he has had his man in his sights (s), which steadies him; his turn to fire, and when he may next take one */ track = 0; fireT = -1; restT = -1; cover: P | null = null; coverT = 0;
-  /** the man he hunts with, which piece of ground is theirs, how far out they have worked, and the way round to the enemy's side */ pal: Man | null = null; sector = -1; step = 0; flank: P | null = null; flankOf: P | null = null; calledT = -99; /** he has been in a fight, and keeps no fixed habits after it */ wary = false;
+  /** the man he hunts with, which piece of ground is theirs, how far out they have worked, and the way round to the enemy's side */ pal: Man | null = null; sector = -1; step = 0; goalT = 0; flank: P | null = null; flankOf: P | null = null; calledT = -99; /** he has been in a fight, and keeps no fixed habits after it */ wary = false;
 }
 /** `lead`: the man he follows, who is not always the one you are now */
 export interface Order { kind: 'follow' | 'hold' | 'move'; x: number; z: number; run: boolean; lead?: Man }
@@ -28,7 +29,7 @@ export class Man {
   weapon: Weapon; mag: number; spare: number; cycleT = 0; reloadT = 0; aim = false; aimK = 0; kick = 0;
   wind = 100; /** breath left when holding it (s) */ breath = 6; sit = false; perch = 0; hitT = -9; shotT = -99; suppressed = 0;
   path: P[] = []; pathT = 0; stuckT = 0; vault: { t: number; x0: number; z0: number; x1: number; z1: number } | null = null;
-  brain: Brain | null = null; /** a man who lives here */ civ: Civ | null = null; order: Order = { kind: 'follow', x: 0, z: 0, run: false }; free = false; bandageT = 0; bandages = 2; steps = 0;
+  brain: Brain | null = null; /** a man who lives here */ civ: Civ | null = null; /** the truck he is riding in */ ride: Truck | null = null; order: Order = { kind: 'follow', x: 0, z: 0, run: false }; free = false; bandageT = 0; bandages = 2; steps = 0;
   /** the way he last walked; on his way to his place behind the man he follows */ way = 0; closing = false;
   /** cover: the place he has chosen, his search for one, when he last knew he was in danger, how high he puts his head up and until when */ cover: Cover | null = null; hunt: Hunt | null = null; dangerT = -99; settle = false; peekS: Stance = 1; peekT = -99; popT = 0;
   /** elevation and windage set on the sight, rad; which way it is zoomed */ dialUp = 0; dialRight = 0; zoom = 0;

@@ -16,7 +16,7 @@ const about = (w: World, p: P, e: number): P => ({ x: p.x + w.rng.gauss() * e, z
 /** a sound at (x, z): heard within `far`, placed well within `near`. `from` is where a bullet's snap seems to come from */
 export function hear(w: World, x: number, z: number, far: number, near: number, weight: number, from?: P) {
   for (const g of w.guards) {
-    if (!g.alive) continue; const b = g.brain!, d = Math.hypot(g.x - x, g.z - z); if (d > far) continue;
+    if (!g.alive) continue; const b = g.brain!, d = Math.hypot(g.x - x, g.z - z); if (d > far) continue; if (g.ride && g.ride.speed > 2 && (weight > 1 || d > far * 0.4)) continue; // (the engine drowns it)
     if (weight > 1 && !from) { // footsteps
       if (b.mood === 'routine' && w.rng.next() < 0.35 * (1 - d / far) * weight / 2) { b.last = about(w, { x, z }, d * 0.15); b.lastT = w.time; mood(g, 'suspicious', w); }
       continue;
@@ -30,15 +30,19 @@ export function hear(w: World, x: number, z: number, far: number, near: number, 
 }
 /** dogs or goats have made a noise at (x, z): the nearest few men who heed it go to see; it is no alarm */
 export function drawn(w: World, x: number, z: number, far: number, chance: number, most: number) {
-  const near = w.guards.filter(g => g.alive && g.brain!.mood === 'routine').map(g => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter(o => o.d < far).sort((a, b) => a.d - b.d);
+  const near = w.guards.filter(g => g.alive && !g.ride && g.brain!.mood === 'routine').map(g => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter(o => o.d < far).sort((a, b) => a.d - b.d);
   for (const { g, d } of near) { if (most <= 0) return; if (w.rng.next() > chance * (1 - 0.5 * d / far)) continue; const b = g.brain!; b.last = about(w, { x, z }, 4 + d * 0.08); b.lastT = w.time; mood(g, 'suspicious', w); if (!g.post!.keep) most--; }
 }
 /** somebody has told the band of strangers about (x, z): four men go to search there, and nobody is at ease after it. It is not the alarm, and brings no help */
 export function tip(w: World, p: P) {
   for (const g of w.guards) g.brain!.wary = true;
-  const free = w.guards.filter(g => g.alive && g.brain!.mood === 'routine' && !g.post!.keep && g.post!.role !== 'leader' && g.post!.role !== 'radio').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-  for (const g of free.slice(0, 4)) { const b = g.brain!; g.sit = false; b.last = about(w, p, 30); b.lastT = w.time; b.step = 0; mood(g, 'search', w); }
+  const free = w.guards.filter(g => g.alive && !g.ride && g.brain!.mood === 'routine' && !g.post!.keep && g.post!.role !== 'leader' && g.post!.role !== 'radio').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+  for (const g of free.slice(0, 4)) seek(w, g, p); for (const t of w.trucks) t.send(about(w, p, 30));
 }
+/** this man goes to search about p */
+export function seek(w: World, g: Man, p: P) { const b = g.brain!; g.sit = false; b.wary = true; b.last = about(w, p, 30); b.lastT = w.time; b.step = 0; mood(g, 'search', w); }
+/** what a man riding in a truck sees */
+export const glance = (w: World, g: Man, dt: number) => look(w, g, dt);
 /** this man is now sure there is an enemy about; a moment later he shouts it */
 export function raise(w: World, g: Man, who: Man | null, err: number) {
   const b = g.brain!; if (who) { b.last = about(w, who, err); b.lastT = w.time; }
@@ -57,6 +61,7 @@ function look(w: World, g: Man, dt: number) {
   for (const m of w.squad) {
     if (!m.alive) continue; const dx = m.x - g.x, dz = m.z - g.z, d = Math.hypot(dx, dz), off = Math.abs(angleDiff(g.yaw, Math.atan2(dx, dz)));
     let far = base * m.show; for (const l of w.map.lamps) if (Math.hypot(l.x - m.x, l.z - m.z) < l.reach) far = Math.max(far, 260 * m.show);
+    for (const t of w.trucks) if (t.shines(m)) far = Math.max(far, 110 * m.show);
     if (w.time - m.shotT < 0.4 && w.setup.light !== 'day') far = Math.max(far, 170);
     const cover = w.map.terrain.cover[w.map.terrain.idxAt(m.x, m.z)]; if (m.low > 1.4) far *= 1 - cover * 0.6;
     if (d > far || (off > 1.0 && d > 5) ) continue;
@@ -146,10 +151,11 @@ function around(w: World, g: Man, p: P, dt: number): boolean {
 /** the search: each pair works outwards over its own ground from where the enemy was last known to be; the second man keeps a few steps off the first */
 function hunt(w: World, g: Man, dt: number) {
   const b = g.brain!, p = b.last ?? w.map.yard; if (g.post!.keep || g.post!.role === 'leader' || g.post!.role === 'radio') { stand(w, g, p, dt); return; }
-  const off = Math.hypot(p.x - g.x, p.z - g.z) > 100; if (off) b.moodT = w.time; // (his time to search runs from when he gets there)
+  const off = Math.hypot(p.x - g.x, p.z - g.z) > 100; if (off && !b.step) b.moodT = w.time; // (his time to search runs from when he gets there)
   b.flank = b.flankOf = b.cover = null; const lead = pair(w, g), pal = b.pal, glance = (far: number) => { b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.5; b.look = g.yaw + (w.rng.next() * 2 - 1) * far; } turn(g, b.look, dt, 2.5); };
   if (!lead && pal) { b.step = pal.brain!.step; const s = Math.sin(pal.yaw), c = Math.cos(pal.yaw), far = Math.hypot(pal.x - g.x, pal.z - g.z); if (pal.brain!.mood === 'search' && far > 9) { w.go(g, pal.x + c * 6 - s * 3, pal.z - s * 6 - c * 3, far > 20 ? 3.8 : off && !b.step ? 3.4 : 2.3, dt, 2); if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 3); } else { w.move(g, 0, 0, dt); glance(2.4); } return; }
-  if (!b.goal) { const a = b.sector * 2.4 + (b.step % 2 ? 0.55 : -0.55), r = 12 + b.step * 20, q = w.pf.nearestPassable(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 'foot'); if (!w.pf.connected(g.x, g.z, q.x, q.z, 'foot')) { b.step++; return; } b.goal = { x: q.x, z: q.z }; b.waitT = 5 + w.rng.next() * 4; }
+  if (!b.goal) { const a = b.sector * 2.4 + (b.step % 2 ? 0.55 : -0.55), r = 12 + b.step * 20, q = w.pf.nearestPassable(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 'foot'); if (!w.pf.connected(g.x, g.z, q.x, q.z, 'foot')) { b.step++; return; } b.goal = { x: q.x, z: q.z }; b.waitT = 5 + w.rng.next() * 4; b.goalT = w.time + (b.step ? 50 : 240); }
+  if (w.time > b.goalT) { b.goal = null; b.step++; return; } // (too long a way round: he tries elsewhere)
   if (w.go(g, b.goal.x, b.goal.z, off && !b.step ? 3.2 : 2.1, dt, 3)) { b.waitT -= dt; glance(2); if (b.waitT <= 0) { b.goal = null; b.step++; } }
   else if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z) + Math.sin(w.time * 0.9 + g.id) * 0.5, dt, 3);
 }

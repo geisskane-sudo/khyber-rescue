@@ -37,6 +37,7 @@ export class Sound {
       case 'hurt': if (e.mine) { this.tone(180, 90, 0.25, 0.4, 0, 0, 'sawtooth', 500); this.noise(300, 0.7, 0.2, 0.7); } break;
       case 'bark': { const k = e.k ?? 1, g = 0.75 * k / (1 + d / 55), b = 420 + Math.random() * 60; if (k < 0.3) { this.tone(95, 80, 0.9, g * 1.6, late, pan, 'sawtooth', 260); break; } this.tone(b, b * 0.55, 0.13, g, late, pan, 'sawtooth', 900); this.noise(1500, 1.2, 0.11, g * 0.6, late, pan, 'bandpass', 600); this.noise(500, 0.6, 0.5, g * 0.08, late + 0.1, pan); break; }
       case 'bleat': { const g = 0.4 * (e.k ?? 1) / (1 + d / 35), b = 430 + Math.random() * 130; for (let i = 0; i < 7; i++) this.tone(b * (i % 2 ? 1.06 : 0.97), b * 0.95, 0.075, g * (1 - i * 0.09), late + i * 0.07, pan, 'sawtooth', 1300); break; }
+      case 'engine': { const k = e.k ?? 1, g = 0.3 * k / (1 + d / 45); this.tone(46 + k * 34, 45 + k * 34, 0.3, g, late, pan, 'sawtooth', 130); this.noise(240 + k * 160, 0.7, 0.32, g * 0.5, late, pan, 'lowpass', 200); break; }
       case 'radio': this.noise(2400, 3, 0.09, 0.07, 0, 0, 'bandpass'); break;
     }
   }

@@ -1,5 +1,5 @@
 # Guards
-Files: `src/sim/guards.ts`; the people of the place in `src/sim/folk.ts` (places in `folk` in `compound.ts`); dogs and goats in `src/sim/beasts.ts` (shapes in `src/render/beasts.ts`, places in `beasts` in `compound.ts`); their posts and routes are in `src/map/compound.ts` (`posts`); the alarm and reinforcements are in `src/sim/world.ts` (`alarm`, `mission`).
+Files: `src/sim/guards.ts`; the road patrol in `src/sim/trucks.ts` (shape in `src/render/trucks.ts`, road in `trucks` in `compound.ts`); the people of the place in `src/sim/folk.ts` (places in `folk` in `compound.ts`); dogs and goats in `src/sim/beasts.ts` (shapes in `src/render/beasts.ts`, places in `beasts` in `compound.ts`); their posts and routes are in `src/map/compound.ts` (`posts`); the alarm and reinforcements are in `src/sim/world.ts` (`alarm`, `mission`).
 
 **Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: they must be dangerous but fair: when the player dies he should see what he did wrong.
 
@@ -25,6 +25,10 @@ Files: `src/sim/guards.ts`; the people of the place in `src/sim/folk.ts` (places
 - People (`Civ`, by `temper`): 3 in 10 freeze, 3 run, 2 kick up a fuss (up to three guards within 120 m come to look), 2 let you be. They notice you to 20 m by night, 80 m by day. Once indoors, or left alone out of your sight, one may call the band (`CALLS`); then `tip` sends four men to search about there, 30 m out, and leaves all of them wary. Never the alarm, no reinforcements, and the player is not told. By night all but the goatherds are indoors, but a barking dog may bring one to his door.
 - `world.cuffable()` gives the man whose hands you could tie now (or null); `world.cuff()` starts it: three seconds, standing still. Pointing a weapon at a man within 14 m holds him still. A tied man found by a guard is freed and tells. `stats.civilians` and `stats.cuffed` count for the end.
 
+- Road patrol (`Truck`): a pickup with four men goes the length of the valley road, halting 1 to 3½ minutes at each end. Whoever its headlamps fall on is seen to about 110 m. At anything seen, or firing heard over the engine, it stops, the men get down and search, then climb in again. `send` brings it to the nearest place on the road (within 350 m) when a civilian has told, or when the alarm is up and the radio operator lives. The bodywork stops bullets, the windows and open back do not; one rifle bullet in the engine wrecks it.
+- A man who rides has `ride` set; `think` is not run for him, only `glance`.
+- A search leg that takes over 50 s is given up, so nobody searches for ever.
+
 ## Known weak points
 - One guard at 10 m is still very deadly by day (about 3 s, standing).
 - They do not treat wounded or use torches. Nobody replaces a dead man at a kept post.
@@ -38,11 +42,12 @@ Files: `src/sim/guards.ts`; the people of the place in `src/sim/folk.ts` (places
 
 ## Next
 - Torches for night searches (needs Look and sound).
-- The pickup patrol (approved).
+- Wait for the owner's verdict on animals, people and the road patrol before adding more.
+- The truck does not hide a man from sight, only from bullets.
 - The mission thread: random places for the people, and how a killing counts at the end.
 - Nobody notices a dead civilian yet; squadmates cannot tie hands.
 - Nobody notices a dead dog yet.
 - For the rescue (proposed, not yet approved; see `mission.md`): being seen close up must be survivable; guards who use doors and rooms, and one who takes the pilot indoors at the alarm.
 
 ## Tests
-`tests/sim.ts` sections 1, 5, 7, 9, 11, 13 and 14; `tests/play.ts` for the mission as a whole.
+`tests/sim.ts` sections 1, 5, 7, 9, 11 and 13 to 15; `tests/play.ts` for the mission as a whole.
