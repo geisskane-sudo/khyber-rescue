@@ -16,12 +16,12 @@ Files: `src/sim/ballistics.ts`, `src/sim/wind.ts`, `src/sim/space.ts` (what a bu
 - The spotter's call is a full solution, so **Set to call** (V) takes much of the reckoning out of a shot.
 
 ## Next (stage 3): the mortar, proposed 2026-12-30; building on hold
-Owner, 2026-12-30: the mortar is **a team off the map, called by radio**, not one Hale carries. **Do not build yet**: wait for the planning thread's plan for randomised missions, then check this against it.
+Owner, 2026-12-30: the mortar is **a team off the map, called by radio**, not one Hale carries. **Do not build yet**: the plan for randomised missions has come (`mission.md`) and this fits it, but the owner has still to say when to build.
 Full proposal: https://claude.ai/artifact/5SrEx6DMUVYcuztbq9AxPQ
 - Hale marks the target on the paper map, calls it, and corrects as seen from where he is ("right 50, add 100"); then three together. About 20 s to the first bomb, 30 s in the air. The first round is only as good as your map reading, and wind moves it about 35 m.
-- Not for use on the fort: nearly every guard inside is within 30 m of the airmen. For the reinforcements (arrive about 200 m from the fort, out of sight of both tested positions), men outside the walls, and smoke.
+- Use by mission: rescue (and the present one, with airmen in the fort), never on the place; kill the leaders and destroy the arms, on the place, but not at the hamlet, where families live; steal the papers, may burn them. In all: enemy help, which gets down 200–300 m short out of sight, men in the open, and smoke.
 - Needs bombs, blast and fragments beside `flight` (which ends a bullet after 5 s), and guards who drop flat, later take cover. Smoke must block `space.sight`.
-- Still to decide: number of bombs (six explosive, three smoke suggested); whether it is a choice at the briefing (suggested).
+- Still to decide: number of bombs (six explosive, three smoke suggested). It is chosen at the briefing (in the missions plan).
 
 ## Tests
 `tests/sim.ts` sections 2, 3 and 4.
