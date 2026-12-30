@@ -31,16 +31,18 @@ export function hear(w: World, x: number, z: number, far: number, near: number, 
 /** this man is now sure there is an enemy about; a moment later he shouts it */
 export function raise(w: World, g: Man, who: Man | null, err: number) {
   const b = g.brain!; if (who) { b.last = about(w, who, err); b.lastT = w.time; }
-  if (b.mood === 'alert') return; mood(g, 'alert', w); g.sit = false; b.react = 0.5 + w.rng.next() * 0.9; b.shoutT = w.time + 0.7 + w.rng.next() * 0.9;
+  if (b.mood === 'alert') return; mood(g, 'alert', w); g.sit = false; b.wary = true; b.react = 0.5 + w.rng.next() * 0.9; b.shoutT = w.time + 0.7 + w.rng.next() * 0.9;
 }
+/** he tells the men about him what he knows: that there is an enemy, and roughly which way */
 function shout(w: World, g: Man) {
+  g.brain!.calledT = w.time;
   w.emit({ type: 'shout', x: g.x, y: g.y + 1.6, z: g.z, k: 1 }); const b = g.brain!, f = w.map.yard; let near = Math.hypot(g.x - f.x, g.z - f.z) < 130;
-  for (const o of w.guards) if (o !== g && o.alive && Math.hypot(o.x - g.x, o.z - g.z) < 130) { const c = o.brain!; if (b.last) { c.last = about(w, b.last, 14); c.lastT = w.time; } if (c.mood !== 'alert') { mood(o, 'alert', w); o.sit = false; c.react = 0.8 + w.rng.next() * 1.5; } }
+  for (const o of w.guards) if (o !== g && o.alive && Math.hypot(o.x - g.x, o.z - g.z) < 130) { const c = o.brain!; if (b.last && !c.sees && w.time - c.lastT > 5) { c.last = about(w, b.last, 15 + 0.2 * Math.hypot(b.last.x - g.x, b.last.z - g.z)); c.lastT = w.time - 2; } if (c.mood !== 'alert') { mood(o, 'alert', w); o.sit = false; c.wary = true; c.react = 0.8 + w.rng.next() * 1.5; } }
   if (near) w.alarm();
 }
 
 function look(w: World, g: Man, dt: number) {
-  const b = g.brain!, e = g.eye(), base = SIGHT[w.setup.light] * (b.mood === 'alert' ? 1.7 : b.mood === 'routine' ? 1 : 1.3) * (g.perch ? 1.25 : 1); let best = 0; b.sees = null;
+  const b = g.brain!, e = g.eye(), base = SIGHT[w.setup.light] * (b.mood === 'alert' ? 1.7 : b.mood === 'routine' ? b.wary ? 1.15 : 1 : 1.3) * (g.perch ? 1.25 : 1); let best = 0; b.sees = null;
   for (const m of w.squad) {
     if (!m.alive) continue; const dx = m.x - g.x, dz = m.z - g.z, d = Math.hypot(dx, dz), off = Math.abs(angleDiff(g.yaw, Math.atan2(dx, dz)));
     let far = base * m.show; for (const l of w.map.lamps) if (Math.hypot(l.x - m.x, l.z - m.z) < l.reach) far = Math.max(far, 260 * m.show);
@@ -51,7 +53,7 @@ function look(w: World, g: Man, dt: number) {
     const k = v * (1 - d / far) * (off > 0.6 ? 0.45 : 1); if (k > best) { best = k; b.sees = m; }
   }
   b.sure = clamp(b.sure + (best > 0 ? dt * (0.35 + best * 3.2) * (b.mood === 'alert' ? 3 : 1) : -dt * 0.12), 0, 1);
-  if (b.sees && b.sure >= 1) { b.last = { x: b.sees.x, z: b.sees.z }; b.lastT = w.time; raise(w, g, b.sees, 1); }
+  if (b.sees && b.sure >= 1) { b.last = { x: b.sees.x, z: b.sees.z }; b.lastT = w.time; if (b.mood === 'alert' && b.shoutT < 0 && w.time - b.calledT > 12) b.shoutT = w.time + 0.5; raise(w, g, b.sees, 1); }
   else { if (b.sees && b.sure > 0.45 && b.mood === 'routine') { b.last = about(w, b.sees, 6); b.lastT = w.time; mood(g, 'suspicious', w); } if (b.sure < 1) b.sees = null; }
   // a dead friend is as good as a shot
   for (const o of w.guards) if (!o.alive && o.deadT > 1 && !b.found.has(o)) {
@@ -67,15 +69,15 @@ export function think(w: World, g: Man, dt: number) {
   if (b.shoutT > 0 && w.time > b.shoutT) { b.shoutT = -1; shout(w, g); }
   if (b.mood === 'routine') {
     g.aim = false; g.stance = 0; const p = post.route[b.leg % post.route.length], there = g.perch ? true : w.go(g, p.x, p.z, 1.25, dt, 0.8); if (!there) { g.sit = false; return; }
-    g.sit = !!post.sit && w.alarmT < 0; b.waitT -= dt; b.lookT -= dt; w.move(g, 0, 0, dt);
-    if (b.lookT <= 0) { b.lookT = 2.5 + w.rng.next() * 5; b.look = post.face !== undefined ? post.face + (w.rng.next() * 2 - 1) * (post.sweep ?? 1) : g.yaw + (w.rng.next() * 2 - 1) * 1.6; }
-    turn(g, b.look, dt, 1.6); if (b.waitT <= 0) { b.waitT = w.rng.range(post.wait[0], post.wait[1]) * (w.alarmT >= 0 ? 0.6 : 1); b.leg++; }
+    g.sit = !!post.sit && w.alarmT < 0 && !b.wary; b.waitT -= dt; b.lookT -= dt; w.move(g, 0, 0, dt);
+    if (b.lookT <= 0) { b.lookT = 2.5 + w.rng.next() * 5; b.look = post.face !== undefined ? post.face + (w.rng.next() * 2 - 1) * (post.sweep ?? 1) * (b.wary ? 1.4 : 1) : g.yaw + (w.rng.next() * 2 - 1) * 1.6; }
+    turn(g, b.look, dt, 1.6); if (b.waitT <= 0) { b.waitT = w.rng.range(post.wait[0], post.wait[1]) * (b.wary ? 0.6 : 1); b.leg += b.wary && post.route.length > 2 ? 1 + (Math.imul(b.leg + w.setup.seed, 2654435761) >>> 8) % (post.route.length - 1) : 1; }
     return;
   }
   if (b.mood === 'suspicious') {
     const since = w.time - b.moodT; g.sit = false; g.aim = since < 6; const p = b.last!;
     if (since < 5 || g.perch || !p) { w.move(g, 0, 0, dt); if (p) turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 3); }
-    else if (since < 45 && post.role !== 'radio' && post.role !== 'leader') { // he goes a little way to see
+    else if (since < 45 && !post.keep && post.role !== 'radio' && post.role !== 'leader') { // he goes a little way to see
       if (!b.goal) { const d = Math.hypot(p.x - g.x, p.z - g.z), k = Math.min(1, 45 / Math.max(1, d)); b.goal = { x: g.x + (p.x - g.x) * k, z: g.z + (p.z - g.z) * k }; }
       if (w.go(g, b.goal.x, b.goal.z, 1.5, dt, 1.5)) { b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.8; b.look = g.yaw + (w.rng.next() * 2 - 1) * 1.8; } turn(g, b.look, dt, 2); }
     } else w.move(g, 0, 0, dt);
@@ -83,10 +85,8 @@ export function think(w: World, g: Man, dt: number) {
     return;
   }
   if (b.mood === 'search') {
-    g.aim = true; g.stance = 0; if (!b.goal) { b.goal = about(w, b.last ?? w.map.yard, 30); b.burst = 0; }
-    if (g.perch || w.go(g, b.goal.x, b.goal.z, 2.1, dt, 2)) { b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.5; b.look = g.yaw + (w.rng.next() * 2 - 1) * 2; if (++b.burst > 3) b.goal = null; } turn(g, b.look, dt, 2.5); }
-    else if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 3);
-    if (w.time - b.moodT > 110) { b.sure = 0; b.nerve = 0; mood(g, 'routine', w); }
+    g.aim = true; g.stance = 0; hunt(w, g, dt);
+    if (w.time - b.moodT > 240 || b.step > 6) { b.sure = 0; b.nerve = 0; b.step = 0; b.pal = null; b.sector = -1; mood(g, 'routine', w); }
     return;
   }
   // alert
@@ -98,15 +98,49 @@ export function think(w: World, g: Man, dt: number) {
   }
   g.aim = true;
   if (see) {
-    const d = Math.hypot(see.x - g.x, see.z - g.z); turn(g, Math.atan2(see.x - g.x, see.z - g.z), dt, 8); if (!b.cover) w.move(g, 0, 0, dt); g.stance = d > 25 && w.time - g.shotT < 4 ? 1 : 0; settle(g, see, dt); if (myTurn(w, g, d)) { b.cover = null; if (g.suppressed > 0.7) g.stance = 1; shoot(w, g, see.chest(), d, 1, dt, see); } else shelter(w, g, see, dt);
+    const d = Math.hypot(see.x - g.x, see.z - g.z); turn(g, Math.atan2(see.x - g.x, see.z - g.z), dt, 8); if (b.fireT > w.time || !b.cover && !b.flank) w.move(g, 0, 0, dt); g.stance = d > 25 && w.time - g.shotT < 4 ? 1 : 0; settle(g, see, dt); if (myTurn(w, g, d)) { b.cover = null; if (g.suppressed > 0.7) g.stance = 1; shoot(w, g, see.chest(), d, 1, dt, see); } else if (!around(w, g, see, dt)) shelter(w, g, see, dt);
   } else if (p) {
     b.cover = null; b.track = Math.max(0, b.track - dt * 0.5);
     const d = Math.hypot(p.x - g.x, p.z - g.z);
     if (since < 6 && d < 260) { turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 6); w.move(g, 0, 0, dt); if (g.id % 2 && myTurn(w, g, d)) shoot(w, g, { x: p.x, y: w.space.y(p.x, p.z) + 0.6, z: p.z }, d, 2.4, dt); else g.stance = 1; }
-    else if (post.role === 'sentry' && (g.perch || g.id % 3 === 0)) { w.move(g, 0, 0, dt); g.stance = 1; turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.5 + g.id) * 0.5, dt, 3); }
-    else if (w.go(g, p.x + (g.id % 5 - 2) * 9, p.z + (g.id % 3 - 1) * 9, 3.4, dt, 8)) mood(g, 'search', w); else { g.stance = 0; if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5); }
+    else if (post.keep) stand(w, g, p, dt);
+    else if (around(w, g, p, dt)) { if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5); }
+    else if (d > 45) { g.stance = 0; w.go(g, p.x + (g.x - p.x) / d * 38, p.z + (g.z - p.z) / d * 38, 3.4, dt, 4); if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5); }
+    else { w.move(g, 0, 0, dt); g.stance = 1; turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.6 + g.id) * 0.4, dt, 3); if (since > 25) mood(g, 'search', w); }
     if (since > 70) mood(g, 'search', w);
   } else { w.move(g, 0, 0, dt); g.stance = 1; turn(g, b.look, dt, 2); b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.5; b.look = g.yaw + (w.rng.next() * 2 - 1) * 2; } if (w.time - b.moodT > 40) mood(g, 'search', w); }
+}
+const hunting = (o: Man) => o.alive && !o.post!.keep && o.post!.role !== 'leader' && o.post!.role !== 'radio' && (o.brain!.mood === 'alert' || o.brain!.mood === 'search');
+/** men hunt two by two, and each pair has its own piece of ground. True for the man who leads the pair */
+function pair(w: World, g: Man): boolean {
+  const b = g.brain!; if (b.pal && (!hunting(b.pal) || b.pal.brain!.pal !== g)) b.pal = null;
+  if (!b.pal) { let best = 150; for (const o of w.guards) if (o !== g && hunting(o)) { const q = o.brain!.pal, d = Math.hypot(o.x - g.x, o.z - g.z); if (d < best && !(q && hunting(q) && q.brain!.pal === o)) { best = d; b.pal = o; } } if (b.pal) { b.pal.brain!.pal = g; if (b.pal.brain!.sector >= 0) b.sector = b.pal.brain!.sector; } }
+  if (b.sector < 0) { const used = new Set<number>(); for (const o of w.guards) if (o !== g && hunting(o)) used.add(o.brain!.sector); let k = 0; while (used.has(k)) k++; b.sector = k; }
+  if (b.pal) b.pal.brain!.sector = b.sector; return !b.pal || g.id < b.pal.id;
+}
+/** a man who keeps his post watches from it, towards the trouble */
+function stand(w: World, g: Man, p: P, dt: number) {
+  const r = g.post!.route[0]; if (!g.perch && Math.hypot(r.x - g.x, r.z - g.z) > 7) { g.stance = 0; w.go(g, r.x, r.z, 2.6, dt, 2); if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 4); return; }
+  w.move(g, 0, 0, dt); g.stance = 1; turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.5 + g.id) * 0.7, dt, 3);
+}
+/** every second pair works round to the enemy's side while the others hold him; false when it is not for this man, or he is there */
+function around(w: World, g: Man, p: P, dt: number): boolean {
+  const b = g.brain!; if (g.post!.keep || g.post!.role === 'leader' || g.post!.role === 'radio') return false; pair(w, g); if (b.sector % 2 === 0) { b.flank = null; return false; }
+  const d = Math.hypot(p.x - g.x, p.z - g.z);
+  if (!b.flankOf || Math.hypot(b.flankOf.x - p.x, b.flankOf.z - p.z) > 35) {
+    b.flankOf = { x: p.x, z: p.z }; b.flank = null; if (d > 30) { const a = Math.atan2(g.x - p.x, g.z - p.z) + (b.sector % 4 === 1 ? 1.3 : -1.3), r = Math.min(60, d * 0.7), q = w.pf.nearestPassable(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 'foot'); b.flank = { x: q.x + (g.id % 3 - 1) * 2, z: q.z }; }
+  }
+  if (!b.flank) return false; g.stance = 0; if (w.go(g, b.flank.x, b.flank.z, 3.4, dt, 4)) { b.flank = null; return false; } return true;
+}
+/** the search: each pair works outwards over its own ground from where the enemy was last known to be; the second man keeps a few steps off the first */
+function hunt(w: World, g: Man, dt: number) {
+  const b = g.brain!, p = b.last ?? w.map.yard; if (g.post!.keep || g.post!.role === 'leader' || g.post!.role === 'radio') { stand(w, g, p, dt); return; }
+  const off = Math.hypot(p.x - g.x, p.z - g.z) > 100; if (off) b.moodT = w.time; // (his time to search runs from when he gets there)
+  b.flank = b.flankOf = b.cover = null; const lead = pair(w, g), pal = b.pal, glance = (far: number) => { b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.5; b.look = g.yaw + (w.rng.next() * 2 - 1) * far; } turn(g, b.look, dt, 2.5); };
+  if (!lead && pal) { b.step = pal.brain!.step; const s = Math.sin(pal.yaw), c = Math.cos(pal.yaw), far = Math.hypot(pal.x - g.x, pal.z - g.z); if (pal.brain!.mood === 'search' && far > 9) { w.go(g, pal.x + c * 6 - s * 3, pal.z - s * 6 - c * 3, far > 20 ? 3.8 : off && !b.step ? 3.4 : 2.3, dt, 2); if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 3); } else { w.move(g, 0, 0, dt); glance(2.4); } return; }
+  if (!b.goal) { const a = b.sector * 2.4 + (b.step % 2 ? 0.55 : -0.55), r = 12 + b.step * 20, q = w.pf.nearestPassable(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 'foot'); if (!w.pf.connected(g.x, g.z, q.x, q.z, 'foot')) { b.step++; return; } b.goal = { x: q.x, z: q.z }; b.waitT = 5 + w.rng.next() * 4; }
+  if (w.go(g, b.goal.x, b.goal.z, off && !b.step ? 3.2 : 2.1, dt, 3)) { b.waitT -= dt; glance(2); if (b.waitT <= 0) { b.goal = null; b.step++; } }
+  else if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z) + Math.sin(w.time * 0.9 + g.id) * 0.5, dt, 3);
 }
 /** he steadies the longer he has his man in view; a man who runs across him or throws himself down must be found afresh */
 function settle(g: Man, m: Man, dt: number) { const b = g.brain!; b.track = Math.abs(m.low - m.stance) > 0.15 ? Math.min(b.track, 0.6) : Math.min(12, b.track + dt * (g.suppressed > 0.4 ? 0.2 : 1)); }

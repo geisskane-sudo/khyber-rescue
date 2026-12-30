@@ -304,7 +304,7 @@ export class World {
     // help: ninety seconds on the radio brings six more men up from the north
     if (this.radioT >= 0 && radio.alive && !this.reinforced && this.time - this.radioT > 90) {
       this.reinforced = true; this.say('', 'Headlights in the gorge: the radio has brought more men.', 'info'); const q = this.map.reinforce, last = this.guards.find(g => g.brain!.last)?.brain!.last ?? this.map.yard;
-      for (let i = 0; i < 6; i++) { const p = this.pf.nearestPassable(q.x + (i % 3) * 3, q.z + Math.floor(i / 3) * 3, 'foot'), m = new Man('guard', 'Reinforcement', p.x, p.z, 'ak', { name: 'Reinforcement', role: 'patrol', route: [this.map.yard, p], wait: [10, 20] }); m.brain = new Brain(); m.brain.mood = 'search'; m.brain.last = { ...last }; m.brain.lastT = this.time; m.y = this.space.walkY(m.x, m.z); this.guards.push(m); }
+      for (let i = 0; i < 6; i++) { const p = this.pf.nearestPassable(q.x + (i % 3) * 3, q.z + Math.floor(i / 3) * 3, 'foot'), m = new Man('guard', 'Reinforcement', p.x, p.z, 'ak', { name: 'Reinforcement', role: 'patrol', route: [this.map.yard, p], wait: [10, 20] }); m.brain = new Brain(); m.brain.mood = 'search'; m.brain.moodT = this.time; m.brain.wary = true; m.brain.last = { ...last }; m.brain.lastT = this.time; m.y = this.space.walkY(m.x, m.z); this.guards.push(m); }
     }
     if (!this.squad.some(m => m.alive)) { this.end(false, 'All your men are dead. The airmen will have to wait for somebody else.'); return; }
     const main = T('confirm').done && T('leader').done && T('radio').done, alive = this.squad.filter(m => m.alive);

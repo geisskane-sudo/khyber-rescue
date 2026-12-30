@@ -1895,11 +1895,11 @@ function buildCompound() {
     posts: [
       { name: "The commander", role: "leader", route: [at(1, 6), at(9, 5), at(-7, 9), at(3, 1)], wait: [9, 20] },
       { name: "The radio operator", role: "radio", route: [at(-11, -2.6)], face: E, sweep: 0.5, wait: [20, 40], sit: true },
-      { name: "Tower sentry", role: "sentry", route: [at(-16, -14)], face: S - 0.7, sweep: 1.5, wait: [7, 14], perch: 7 },
-      { name: "Gate sentry", role: "sentry", route: [at(1.6, 21.6)], face: S, sweep: 0.9, wait: [6, 12] },
+      { name: "Tower sentry", role: "sentry", route: [at(-16, -14)], face: S - 0.7, sweep: 1.5, wait: [7, 14], perch: 7, keep: true },
+      { name: "Gate sentry", role: "sentry", route: [at(1.6, 21.6)], face: S, sweep: 0.9, wait: [6, 12], keep: true },
       { name: "East sentry", role: "sentry", route: [at(22, 8)], face: E, sweep: 0.9, wait: [6, 12] },
       { name: "North sentry", role: "sentry", route: [at(4, -20)], face: N, sweep: 0.9, wait: [6, 12] },
-      { name: "Guard of the prisoners", role: "yard", route: [at(4.3, 1.8), at(11, 1.8)], wait: [12, 26] },
+      { name: "Guard of the prisoners", role: "yard", route: [at(4.3, 1.8), at(11, 1.8)], wait: [12, 26], keep: true },
       { name: "Man by the fire", role: "yard", route: [at(-4.4, 6.9)], face: N, sweep: 0.7, wait: [15, 30], sit: true },
       { name: "Path patrol", role: "patrol", route: half, wait: [3, 8] },
       { name: "Path patrol", role: "patrol", route: half.map((p) => ({ x: p.x + 1.6, z: p.z + 1.4 })), wait: [3, 8] },
@@ -2625,6 +2625,15 @@ var Brain = class {
     this.restT = -1;
     this.cover = null;
     this.coverT = 0;
+    /** the man he hunts with, which piece of ground is theirs, how far out they have worked, and the way round to the enemy's side */
+    this.pal = null;
+    this.sector = -1;
+    this.step = 0;
+    this.flank = null;
+    this.flankOf = null;
+    this.calledT = -99;
+    /** he has been in a fight, and keeps no fixed habits after it */
+    this.wary = false;
   }
 };
 var ID = 1;
@@ -2780,29 +2789,32 @@ function raise(w, g, who, err) {
   if (b.mood === "alert") return;
   mood(g, "alert", w);
   g.sit = false;
+  b.wary = true;
   b.react = 0.5 + w.rng.next() * 0.9;
   b.shoutT = w.time + 0.7 + w.rng.next() * 0.9;
 }
 function shout(w, g) {
+  g.brain.calledT = w.time;
   w.emit({ type: "shout", x: g.x, y: g.y + 1.6, z: g.z, k: 1 });
   const b = g.brain, f = w.map.yard;
   let near = Math.hypot(g.x - f.x, g.z - f.z) < 130;
   for (const o of w.guards) if (o !== g && o.alive && Math.hypot(o.x - g.x, o.z - g.z) < 130) {
     const c = o.brain;
-    if (b.last) {
-      c.last = about(w, b.last, 14);
-      c.lastT = w.time;
+    if (b.last && !c.sees && w.time - c.lastT > 5) {
+      c.last = about(w, b.last, 15 + 0.2 * Math.hypot(b.last.x - g.x, b.last.z - g.z));
+      c.lastT = w.time - 2;
     }
     if (c.mood !== "alert") {
       mood(o, "alert", w);
       o.sit = false;
+      c.wary = true;
       c.react = 0.8 + w.rng.next() * 1.5;
     }
   }
   if (near) w.alarm();
 }
 function look(w, g, dt) {
-  const b = g.brain, e = g.eye(), base = SIGHT2[w.setup.light] * (b.mood === "alert" ? 1.7 : b.mood === "routine" ? 1 : 1.3) * (g.perch ? 1.25 : 1);
+  const b = g.brain, e = g.eye(), base = SIGHT2[w.setup.light] * (b.mood === "alert" ? 1.7 : b.mood === "routine" ? b.wary ? 1.15 : 1 : 1.3) * (g.perch ? 1.25 : 1);
   let best = 0;
   b.sees = null;
   for (const m of w.squad) {
@@ -2826,6 +2838,7 @@ function look(w, g, dt) {
   if (b.sees && b.sure >= 1) {
     b.last = { x: b.sees.x, z: b.sees.z };
     b.lastT = w.time;
+    if (b.mood === "alert" && b.shoutT < 0 && w.time - b.calledT > 12) b.shoutT = w.time + 0.5;
     raise(w, g, b.sees, 1);
   } else {
     if (b.sees && b.sure > 0.45 && b.mood === "routine") {
@@ -2869,18 +2882,18 @@ function think(w, g, dt) {
       g.sit = false;
       return;
     }
-    g.sit = !!post.sit && w.alarmT < 0;
+    g.sit = !!post.sit && w.alarmT < 0 && !b.wary;
     b.waitT -= dt;
     b.lookT -= dt;
     w.move(g, 0, 0, dt);
     if (b.lookT <= 0) {
       b.lookT = 2.5 + w.rng.next() * 5;
-      b.look = post.face !== void 0 ? post.face + (w.rng.next() * 2 - 1) * (post.sweep ?? 1) : g.yaw + (w.rng.next() * 2 - 1) * 1.6;
+      b.look = post.face !== void 0 ? post.face + (w.rng.next() * 2 - 1) * (post.sweep ?? 1) * (b.wary ? 1.4 : 1) : g.yaw + (w.rng.next() * 2 - 1) * 1.6;
     }
     turn(g, b.look, dt, 1.6);
     if (b.waitT <= 0) {
-      b.waitT = w.rng.range(post.wait[0], post.wait[1]) * (w.alarmT >= 0 ? 0.6 : 1);
-      b.leg++;
+      b.waitT = w.rng.range(post.wait[0], post.wait[1]) * (b.wary ? 0.6 : 1);
+      b.leg += b.wary && post.route.length > 2 ? 1 + (Math.imul(b.leg + w.setup.seed, 2654435761) >>> 8) % (post.route.length - 1) : 1;
     }
     return;
   }
@@ -2892,7 +2905,7 @@ function think(w, g, dt) {
     if (since2 < 5 || g.perch || !p2) {
       w.move(g, 0, 0, dt);
       if (p2) turn(g, Math.atan2(p2.x - g.x, p2.z - g.z), dt, 3);
-    } else if (since2 < 45 && post.role !== "radio" && post.role !== "leader") {
+    } else if (since2 < 45 && !post.keep && post.role !== "radio" && post.role !== "leader") {
       if (!b.goal) {
         const d = Math.hypot(p2.x - g.x, p2.z - g.z), k = Math.min(1, 45 / Math.max(1, d));
         b.goal = { x: g.x + (p2.x - g.x) * k, z: g.z + (p2.z - g.z) * k };
@@ -2915,22 +2928,13 @@ function think(w, g, dt) {
   if (b.mood === "search") {
     g.aim = true;
     g.stance = 0;
-    if (!b.goal) {
-      b.goal = about(w, b.last ?? w.map.yard, 30);
-      b.burst = 0;
-    }
-    if (g.perch || w.go(g, b.goal.x, b.goal.z, 2.1, dt, 2)) {
-      b.lookT -= dt;
-      if (b.lookT <= 0) {
-        b.lookT = 1.5;
-        b.look = g.yaw + (w.rng.next() * 2 - 1) * 2;
-        if (++b.burst > 3) b.goal = null;
-      }
-      turn(g, b.look, dt, 2.5);
-    } else if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 3);
-    if (w.time - b.moodT > 110) {
+    hunt(w, g, dt);
+    if (w.time - b.moodT > 240 || b.step > 6) {
       b.sure = 0;
       b.nerve = 0;
+      b.step = 0;
+      b.pal = null;
+      b.sector = -1;
       mood(g, "routine", w);
     }
     return;
@@ -2959,14 +2963,14 @@ function think(w, g, dt) {
   if (see) {
     const d = Math.hypot(see.x - g.x, see.z - g.z);
     turn(g, Math.atan2(see.x - g.x, see.z - g.z), dt, 8);
-    if (!b.cover) w.move(g, 0, 0, dt);
+    if (b.fireT > w.time || !b.cover && !b.flank) w.move(g, 0, 0, dt);
     g.stance = d > 25 && w.time - g.shotT < 4 ? 1 : 0;
     settle(g, see, dt);
     if (myTurn(w, g, d)) {
       b.cover = null;
       if (g.suppressed > 0.7) g.stance = 1;
       shoot(w, g, see.chest(), d, 1, dt, see);
-    } else shelter(w, g, see, dt);
+    } else if (!around(w, g, see, dt)) shelter(w, g, see, dt);
   } else if (p) {
     b.cover = null;
     b.track = Math.max(0, b.track - dt * 0.5);
@@ -2976,14 +2980,18 @@ function think(w, g, dt) {
       w.move(g, 0, 0, dt);
       if (g.id % 2 && myTurn(w, g, d)) shoot(w, g, { x: p.x, y: w.space.y(p.x, p.z) + 0.6, z: p.z }, d, 2.4, dt);
       else g.stance = 1;
-    } else if (post.role === "sentry" && (g.perch || g.id % 3 === 0)) {
+    } else if (post.keep) stand(w, g, p, dt);
+    else if (around(w, g, p, dt)) {
+      if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5);
+    } else if (d > 45) {
+      g.stance = 0;
+      w.go(g, p.x + (g.x - p.x) / d * 38, p.z + (g.z - p.z) / d * 38, 3.4, dt, 4);
+      if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5);
+    } else {
       w.move(g, 0, 0, dt);
       g.stance = 1;
-      turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.5 + g.id) * 0.5, dt, 3);
-    } else if (w.go(g, p.x + (g.id % 5 - 2) * 9, p.z + (g.id % 3 - 1) * 9, 3.4, dt, 8)) mood(g, "search", w);
-    else {
-      g.stance = 0;
-      if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5);
+      turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.6 + g.id) * 0.4, dt, 3);
+      if (since > 25) mood(g, "search", w);
     }
     if (since > 70) mood(g, "search", w);
   } else {
@@ -2997,6 +3005,118 @@ function think(w, g, dt) {
     }
     if (w.time - b.moodT > 40) mood(g, "search", w);
   }
+}
+var hunting = (o) => o.alive && !o.post.keep && o.post.role !== "leader" && o.post.role !== "radio" && (o.brain.mood === "alert" || o.brain.mood === "search");
+function pair(w, g) {
+  const b = g.brain;
+  if (b.pal && (!hunting(b.pal) || b.pal.brain.pal !== g)) b.pal = null;
+  if (!b.pal) {
+    let best = 150;
+    for (const o of w.guards) if (o !== g && hunting(o)) {
+      const q = o.brain.pal, d = Math.hypot(o.x - g.x, o.z - g.z);
+      if (d < best && !(q && hunting(q) && q.brain.pal === o)) {
+        best = d;
+        b.pal = o;
+      }
+    }
+    if (b.pal) {
+      b.pal.brain.pal = g;
+      if (b.pal.brain.sector >= 0) b.sector = b.pal.brain.sector;
+    }
+  }
+  if (b.sector < 0) {
+    const used = /* @__PURE__ */ new Set();
+    for (const o of w.guards) if (o !== g && hunting(o)) used.add(o.brain.sector);
+    let k = 0;
+    while (used.has(k)) k++;
+    b.sector = k;
+  }
+  if (b.pal) b.pal.brain.sector = b.sector;
+  return !b.pal || g.id < b.pal.id;
+}
+function stand(w, g, p, dt) {
+  const r = g.post.route[0];
+  if (!g.perch && Math.hypot(r.x - g.x, r.z - g.z) > 7) {
+    g.stance = 0;
+    w.go(g, r.x, r.z, 2.6, dt, 2);
+    if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 4);
+    return;
+  }
+  w.move(g, 0, 0, dt);
+  g.stance = 1;
+  turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.5 + g.id) * 0.7, dt, 3);
+}
+function around(w, g, p, dt) {
+  const b = g.brain;
+  if (g.post.keep || g.post.role === "leader" || g.post.role === "radio") return false;
+  pair(w, g);
+  if (b.sector % 2 === 0) {
+    b.flank = null;
+    return false;
+  }
+  const d = Math.hypot(p.x - g.x, p.z - g.z);
+  if (!b.flankOf || Math.hypot(b.flankOf.x - p.x, b.flankOf.z - p.z) > 35) {
+    b.flankOf = { x: p.x, z: p.z };
+    b.flank = null;
+    if (d > 30) {
+      const a = Math.atan2(g.x - p.x, g.z - p.z) + (b.sector % 4 === 1 ? 1.3 : -1.3), r = Math.min(60, d * 0.7), q = w.pf.nearestPassable(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, "foot");
+      b.flank = { x: q.x + (g.id % 3 - 1) * 2, z: q.z };
+    }
+  }
+  if (!b.flank) return false;
+  g.stance = 0;
+  if (w.go(g, b.flank.x, b.flank.z, 3.4, dt, 4)) {
+    b.flank = null;
+    return false;
+  }
+  return true;
+}
+function hunt(w, g, dt) {
+  const b = g.brain, p = b.last ?? w.map.yard;
+  if (g.post.keep || g.post.role === "leader" || g.post.role === "radio") {
+    stand(w, g, p, dt);
+    return;
+  }
+  const off = Math.hypot(p.x - g.x, p.z - g.z) > 100;
+  if (off) b.moodT = w.time;
+  b.flank = b.flankOf = b.cover = null;
+  const lead = pair(w, g), pal = b.pal, glance = (far) => {
+    b.lookT -= dt;
+    if (b.lookT <= 0) {
+      b.lookT = 1.5;
+      b.look = g.yaw + (w.rng.next() * 2 - 1) * far;
+    }
+    turn(g, b.look, dt, 2.5);
+  };
+  if (!lead && pal) {
+    b.step = pal.brain.step;
+    const s = Math.sin(pal.yaw), c = Math.cos(pal.yaw), far = Math.hypot(pal.x - g.x, pal.z - g.z);
+    if (pal.brain.mood === "search" && far > 9) {
+      w.go(g, pal.x + c * 6 - s * 3, pal.z - s * 6 - c * 3, far > 20 ? 3.8 : off && !b.step ? 3.4 : 2.3, dt, 2);
+      if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 3);
+    } else {
+      w.move(g, 0, 0, dt);
+      glance(2.4);
+    }
+    return;
+  }
+  if (!b.goal) {
+    const a = b.sector * 2.4 + (b.step % 2 ? 0.55 : -0.55), r = 12 + b.step * 20, q = w.pf.nearestPassable(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, "foot");
+    if (!w.pf.connected(g.x, g.z, q.x, q.z, "foot")) {
+      b.step++;
+      return;
+    }
+    b.goal = { x: q.x, z: q.z };
+    b.waitT = 5 + w.rng.next() * 4;
+  }
+  if (w.go(g, b.goal.x, b.goal.z, off && !b.step ? 3.2 : 2.1, dt, 3)) {
+    b.waitT -= dt;
+    glance(2);
+    if (b.waitT <= 0) {
+      b.goal = null;
+      b.step++;
+    }
+  } else if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z) + Math.sin(w.time * 0.9 + g.id) * 0.5, dt, 3);
 }
 function settle(g, m, dt) {
   const b = g.brain;
@@ -3849,6 +3969,8 @@ var World = class {
         const p = this.pf.nearestPassable(q.x + i % 3 * 3, q.z + Math.floor(i / 3) * 3, "foot"), m = new Man("guard", "Reinforcement", p.x, p.z, "ak", { name: "Reinforcement", role: "patrol", route: [this.map.yard, p], wait: [10, 20] });
         m.brain = new Brain();
         m.brain.mood = "search";
+        m.brain.moodT = this.time;
+        m.brain.wary = true;
         m.brain.last = { ...last2 };
         m.brain.lastT = this.time;
         m.y = this.space.walkY(m.x, m.z);

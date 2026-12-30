@@ -14,6 +14,7 @@ export class Brain {
   /** where he believes the enemy is, and when he last knew it */ last: P | null = null; lastT = -99; moodT = 0; look = 0; lookT = 0;
   thinkT = 0; burst = 0; burstT = 0; shoutT = -1; react = 0; sees: Man | null = null; found = new Set<Man>(); goal: P | null = null; fromHome = false; nerve = 0;
   /** how long he has had his man in his sights (s), which steadies him; his turn to fire, and when he may next take one */ track = 0; fireT = -1; restT = -1; cover: P | null = null; coverT = 0;
+  /** the man he hunts with, which piece of ground is theirs, how far out they have worked, and the way round to the enemy's side */ pal: Man | null = null; sector = -1; step = 0; flank: P | null = null; flankOf: P | null = null; calledT = -99; /** he has been in a fight, and keeps no fixed habits after it */ wary = false;
 }
 /** `lead`: the man he follows, who is not always the one you are now */
 export interface Order { kind: 'follow' | 'hold' | 'move'; x: number; z: number; run: boolean; lead?: Man }

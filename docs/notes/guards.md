@@ -14,9 +14,15 @@ Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` 
 - The error starts large and settles over a few seconds with a man in view (`track`, `HURRY`). It grows beyond 100 m, when he runs across the front, and when bullets come back (`suppressed`); a man who throws himself down has to be found afresh.
 - Guards fire by turns (`myTurn`): two at once at a near enemy, three at a far one. The rest go behind cover within 10 m or crouch (`shelter`).
 
+- `keep` on a post (gate, tower, prisoners): he never leaves it, and goes back if driven off (`stand`).
+- The rest hunt two by two (`pair`), each pair with its own `sector`. In a fight every second pair works round to the side (`around`) while the others fire or close to about 40 m. In a search (`hunt`) each pair works outwards over its ground, 20 m further each time, for up to 4 minutes after arriving; the second man keeps a few steps off the first.
+- A shout gives a rough place only, worse the further off the enemy is; a man who sees you again calls out again.
+- After a fight a man is `wary` for good: no sitting, shorter halts, his points visited in no fixed order, slightly sharper eyes.
+
 ## Known weak points
 - One guard at 10 m is still very deadly by day (about 3 s, standing).
-- They do not flank, cover each other, treat wounded, or use torches.
+- They do not treat wounded or use torches. Nobody replaces a dead man at a kept post.
+- Reinforcements come down the road in a bunch, so they are an easy target until they reach the search.
 - `thinkT` is set to a huge number in some browser tests to blind them; keep that working.
 
 ## Owner's decisions
@@ -24,9 +30,9 @@ Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` 
 - 2026-12-30, after playing: guards "a little too accurate from a huge distance". The walk in should give a reason to be careful and go slowly. Play should feel like ARMA or Squad, with success earned, in small numbers.
 
 ## Next
-- Searching and teamwork, as above (approved).
+- Torches for night searches (needs Look and sound).
 - Civilians, animals and vehicles that can raise the alarm: propose first. The mission thread says where they belong, this one how they behave.
 - For the rescue (proposed, not yet approved; see `mission.md`): being seen close up must be survivable; guards who use doors and rooms, and one who takes the pilot indoors at the alarm.
 
 ## Tests
-`tests/sim.ts` sections 1, 5, 7 and 9; `tests/play.ts` for the mission as a whole.
+`tests/sim.ts` sections 1, 5, 7, 9 and 11; `tests/play.ts` for the mission as a whole.
