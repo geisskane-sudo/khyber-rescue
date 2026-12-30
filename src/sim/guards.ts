@@ -16,7 +16,7 @@ const about = (w: World, p: P, e: number): P => ({ x: p.x + w.rng.gauss() * e, z
 /** a sound at (x, z): heard within `far`, placed well within `near`. `from` is where a bullet's snap seems to come from */
 export function hear(w: World, x: number, z: number, far: number, near: number, weight: number, from?: P) {
   for (const g of w.guards) {
-    if (!g.alive) continue; const b = g.brain!, d = Math.hypot(g.x - x, g.z - z); if (d > far) continue; if (g.ride && g.ride.speed > 2 && (weight > 1 || d > far * 0.4)) continue; // (the engine drowns it)
+    if (!g.alive) continue; const b = g.brain!, d = Math.hypot(g.x - x, g.z - z); if (d > far) continue; if (g.ride && (d > 250 || (g.ride.speed > 2 && (weight > 1 || d > far * 0.4)))) continue; // (the engine drowns it)
     if (weight > 1 && !from) { // footsteps
       if (b.mood === 'routine' && w.rng.next() < 0.35 * (1 - d / far) * weight / 2) { b.last = about(w, { x, z }, d * 0.15); b.lastT = w.time; mood(g, 'suspicious', w); }
       continue;
@@ -180,6 +180,7 @@ function shoot(w: World, g: Man, at: { x: number; y: number; z: number }, d: num
   const b = g.brain!; b.burstT -= dt; if (!g.mag) { w.reload(g); return; } if (g.reloadT || d > 420 || g.aimK < 0.8) return;
   if (b.burst <= 0) { if (b.burstT > 0) return; b.burst = 1 + Math.floor(w.rng.next() * 4); }
   if (g.cycleT) return; const e = g.eye(); if (w.space.sight(e.x, e.y, e.z, at.x, at.y + 0.2, at.z) < 0.05) return;
+  if (w.guards.some(o => { if (o === g || !o.alive) return false; const x = o.x - g.x, z = o.z - g.z, f = (x * (at.x - e.x) + z * (at.z - e.z)) / Math.max(1, d); return f > 0.3 && f < Math.min(d, 60) && Math.abs(x * (at.z - e.z) - z * (at.x - e.x)) / Math.max(1, d) < 0.45 + f * 0.012; })) return; // (not through a comrade)
   // how well he shoots: by the range (open sights are poor beyond 100 m), the light, how long he has had his mark, how it moves across him, and what is coming back at him
   const dx = at.x - e.x, dz = at.z - e.z, across = m ? Math.abs(m.vx * dz - m.vz * dx) / Math.max(1, d) : 0, s = solveCache(g, d), err = (0.0055 + (w.setup.light === 'night' ? 0.0045 : 0)) * wild * (1 + HURRY * Math.exp(-b.track / 2.2)) * (1 + across * 0.45) * (1 + Math.max(0, d - 100) / 120) * (1 + g.suppressed * 1.5);
   w.fire(g, Math.atan2(dx, dz) + w.rng.gauss() * err, Math.atan2(at.y - e.y, d) + s + w.rng.gauss() * err * 0.7, null, true);

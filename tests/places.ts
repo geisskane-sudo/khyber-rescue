@@ -21,7 +21,7 @@ for (const id of PLACE_IDS) {
 const home = new World({ drop: 0, light: 'night', seed: 1 }, map); let slow = 0;
 for (const id of PLACE_IDS) for (let k = 0; k < N; k++) {
   const seed = 1000 + k * 37, t0 = performance.now(), plan = drawPlan({ map, space: home.space, pf: home.pf }, seed, id), ms = performance.now() - t0; slow = Math.max(slow, ms);
-  const w = new World({ drop: 0, light: 'night', seed, plan }, map), c = PLACES[id].c, d = plan.layout.drops[0], g = { map, space: w.space, pf: w.pf }, men = w.guards.length;
+  const w = new World({ drop: 0, light: 'night', seed, plan }, map), c = PLACES[id].c, d = plan.layout.drops[0], g = { map, space: w.space, pf: w.pf }, men = w.guards.filter(g => !g.ride).length;
   const fair = !overlooked(g, c, d.at) && !overlooked(g, c, d.rv) && level(g, d.rv) && D(d.at, c) >= 450 && D(w.me, d.at) < 45;
   for (const m of w.squad) m.order = { kind: 'hold', x: m.x, z: m.z, run: false }; const went = new Set<number>(); for (let i = 0; i < 180 / STEP; i++) { w.step(); w.events.length = 0; for (const q of w.guards) if (q.speed > 0.5) went.add(q.id); }
   const moved = went.size, lost = w.guards.filter(q => !q.perch && t.insideBox(q.x, q.z, 0) && t.insideBox(q.x, q.z, 0)!.kind !== 'rubble').length;

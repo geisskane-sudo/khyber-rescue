@@ -310,7 +310,7 @@ export class World {
 
   // ---- the mission ----
   /** the player is never told of it, only hears and sees what follows (owner's decision). The alarm goes up all over the place; the radio starts calling for help */
-  alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; if (this.guards[1].alive) { const p = this.guards.find(g => g.brain!.last)?.brain!.last; if (p) for (const t of this.trucks) t.send(p); } const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); }
+  alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); }
   private mission(dt: number) {
     const T = (id: Task['id']) => this.tasks.find(t => t.id === id) ?? { done: true }, plan = this.setup.plan, leader = this.guards[0], radio = this.guards[1];
     // eyes on the airmen, or on the men you are after: a magnified look held on them for two seconds by whichever man you are

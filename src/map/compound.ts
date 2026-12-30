@@ -58,7 +58,7 @@ export function buildCompound(): Compound {
       { name: 'A goatherd', route: [{ x: -388, z: 164 }] }, { name: 'A goatherd', route: [{ x: 318, z: -101 }] },
     ],
     // (the valley road, from the head of the gorge to well south of the hamlet)
-    trucks: [{ road: Array.from({ length: 116 }, (_, i) => ({ x: trackX(-440 + i * 8), z: -440 + i * 8 })), crew: 4, wait: [60, 200] }],
+    trucks: [{ road: Array.from({ length: 116 }, (_, i) => ({ x: trackX(-440 + i * 8), z: -440 + i * 8 })), crew: 3, wait: [60, 200] }],
     drops: [
       { name: 'West', at: { x: -132, z: 276 }, rv: { x: -300, z: 250 }, rvName: 'the bend of the side valley', text: 'You come in on foot from the south-west, by the mouth of the side valley.' },
       { name: 'East', at: { x: 205, z: -66 }, rv: { x: 400, z: -116 }, rvName: 'the head of the eastern valley', text: 'You come in on foot from the south-east, by the lower end of the valley south of the long ridge.' },
