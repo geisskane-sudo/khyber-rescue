@@ -39,7 +39,7 @@ Files: `src/sim/guards.ts`; the people of the place in `src/sim/folk.ts` (places
 ## Next
 - Torches for night searches (needs Look and sound).
 - The pickup patrol (approved).
-- The mission thread: random places for the people, and how a killing counts at the end. Controls: the cuff key and button.
+- The mission thread: random places for the people, and how a killing counts at the end.
 - Nobody notices a dead civilian yet; squadmates cannot tie hands.
 - Nobody notices a dead dog yet.
 - For the rescue (proposed, not yet approved; see `mission.md`): being seen close up must be survivable; guards who use doors and rooms, and one who takes the pilot indoors at the alarm.

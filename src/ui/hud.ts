@@ -21,7 +21,7 @@ export class Hud {
     if (!(o.scoped && document.documentElement.classList.contains('touch'))) this.drawCompass(g, W, H, r, w, dt); // (a small screen has no room for both)
     // text
     const hp = !me.alive ? 'Dead' : me.bleed ? `<b class="bad">${document.documentElement.classList.contains('touch') ? 'Bleeding' : 'Bleeding: press H'}</b>` : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? 'Hurt' : 'Unhurt';
-    this.set('me', `<h2>${me.name} <span>${me.title}</span></h2><p>${me.reloadT ? 'Reloading' : me.bandageT ? 'Bandaging' : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? '' : 's'}`}</p><p>${STANCES[me.stance]} · ${hp}</p>`);
+    this.set('me', `<h2>${me.name} <span>${me.title}</span></h2><p>${me.reloadT ? 'Reloading' : me.bandageT ? 'Bandaging' : w.cuffing ? 'Tying his hands' : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? '' : 's'}`}</p><p>${STANCES[me.stance]} · ${hp}</p>${!document.documentElement.classList.contains('touch') && w.cuffable() ? '<p>E to tie his hands</p>' : ''}`);
     const kin = w.ordered, all = kin.length === w.others.filter(m => m.alive).length, line1 = (m: Man) => {
       const d = Math.hypot(m.x - me.x, m.z - me.z), far = d < 8 ? '' : `, ${Math.round(d / 5) * 5} m off`, lead = m.order.lead;
       return !m.alive ? '<b class="bad">dead</b>' : `${m.order.kind === 'follow' ? lead && lead !== me ? `with ${lead.name}` : 'with you' : m.order.kind === 'move' ? 'moving' : 'holding'}${far}${m.free ? ', free to fire' : ''}${m.bleed || m.hp < 60 ? ', <b class="bad">hurt</b>' : ''}`; };

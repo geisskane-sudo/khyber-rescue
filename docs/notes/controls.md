@@ -13,6 +13,8 @@ Files: `src/main.ts` (controls, loop, menus), `src/ui/hud.ts` (sights, compass, 
 
 - Running starts just past the stick's ring (48 px) and holds until the thumb comes back; the ring follows a longer push. A thumb on a lower button can slide to look (`wait` in `touches()`).
 - From the squad thread, 2026-12-30: Q chooses who gets orders (on touch, tap his name, or "Orders to" under More); "Follow me" is in the top row; the men's lines are `#other`, one to a man. Touch class `carbine` = not the sniper.
+- E, or the touch button `#t-use`, ties a civilian's hands (`world.cuffable()`, `world.cuff()`). It is offered only when one is in reach. Meant to become the one "use" key: doors, freeing and lifting should go on it too. The end screen counts civilians killed and tied up.
+- Full screen (owner asked, 2026-12-30): a tick in the briefing and in the pause options, remembered as `full`. Only a click may ask for it and Escape always leaves it, so leaving pauses, and Start and Carry on go back to it. If the page refuses, the tick clears and says so.
 
 ## Owner's decisions
 - 2026-12-30: plays on a Pixel 7a, held sideways, and only now and then: do not spend much time on the phone; the computer comes first. Look speed is fine. Buttons were "a bit obtrusive", so they are now fainter. Running with Shift made the view veer: not meant, a fault. The swing of the sights turned the whole view, up to 9 degrees when tired; it now comes on in full only with the sights up (`up` in `steer()`, `sim/world.ts`). Running needed too long a push, so it was shortened.
@@ -26,7 +28,6 @@ Files: `src/main.ts` (controls, loop, menus), `src/ui/hud.ts` (sights, compass, 
 
 ## Next
 - For the rescue (proposed, not yet approved; see `mission.md`): one "use" key and touch button (doors, freeing, lifting), shown only when something is in reach; orders to more than one man.
-- Cuffs for civilians (owner's suggestion, 2026-12-30): a key and touch button, best the same "use" one, once the guards thread has civilians in the game. Animals come first there.
 
 ## Tests
-`tests/keys.mjs` and `tests/phone.mjs`, both after any change here.
+`tests/keys.mjs`, `tests/full.mjs` and `tests/phone.mjs` after any change here. `phone.mjs` can be run in parts, side by side (three at once is enough).

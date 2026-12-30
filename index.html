@@ -29,6 +29,7 @@
     <button data-k="Stance" id="t-stance">Crouch</button><button data-k="KeyF" class="mid">Range</button><button data-k="Aim" data-on="aim" class="mid">Aim</button><button id="t-fire">Fire</button>
   </div>
   <button data-k="KeyH" id="t-bandage" class="hidden">Bandage</button>
+  <button data-k="KeyE" id="t-use" class="hidden">Tie his hands</button>
   <div id="more" class="hidden"><button data-k="KeyQ" id="t-who">Orders to all</button><button data-k="Digit2">Hold there</button><button data-k="Digit3">Go where I look</button><button data-k="Digit4">Free to fire</button><button data-k="Space">Climb over</button><button data-k="KeyK">Wind here</button><button data-k="KeyL">Range card</button><button data-k="Tab">My orders</button></div>
 </div>
 <div id="card" class="sheet hidden"><h2>Range card, .338</h2><table><thead><tr><th>Metres</th><th>Up, mils</th><th>4 m/s wind</th><th>Flight, s</th></tr></thead><tbody id="card-rows"></tbody></table><p>Sights set at 100 m. Wind square across the shot; take half for a wind at 30 degrees.</p></div>
@@ -49,6 +50,7 @@
     <div class="row"><button data-pick="drop" data-v="0">West</button><button data-pick="drop" data-v="1">East</button></div><p id="drop-t"></p></div>
     <h2>Light</h2>
     <div class="row"><button data-pick="light" data-v="any">Any</button><button data-pick="light" data-v="night">Night</button><button data-pick="light" data-v="dawn">First light</button><button data-pick="light" data-v="day">Day</button></div>
+    <p><label class="tick"><input type="checkbox" data-full> Full screen</label> <span data-full-no></span></p>
     <button id="go">Start</button>
     <details><summary>Controls</summary><div class="keys" data-keys></div></details>
     <p class="small">First stage of the game. The people, the band and the operation are invented; the ground is modelled on the hills round Ali Masjid.</p>
@@ -56,7 +58,7 @@
 </main>
 
 <div id="pause" class="cover hidden"><div class="sheet big"><h2>Paused</h2><div class="row"><button id="resume" class="main">Carry on</button><button id="restart">Start again</button><button id="quit">Leave</button></div>
-  <div class="sets"><label>Look speed <input id="sens" type="range" min="0.3" max="3" step="0.05"></label><label>Sound <input id="vol" type="range" min="0" max="1" step="0.05"></label><label>Picture <select id="quality"><option value="high">Best</option><option value="medium">Middling</option><option value="low">Fastest</option></select></label><label class="tick"><input id="invert" type="checkbox"> Up looks down</label></div>
+  <div class="sets"><label>Look speed <input id="sens" type="range" min="0.3" max="3" step="0.05"></label><label>Sound <input id="vol" type="range" min="0" max="1" step="0.05"></label><label>Picture <select id="quality"><option value="high">Best</option><option value="medium">Middling</option><option value="low">Fastest</option></select></label><label class="tick"><input id="invert" type="checkbox"> Up looks down</label><label class="tick"><input type="checkbox" data-full> Full screen</label><span data-full-no></span></div>
   <div class="keys" data-keys></div></div></div>
 
 <div id="orders" class="cover hidden"><div class="sheet big"><h2>Your orders</h2><div id="orders-b"></div><div class="row"><button id="set-off" class="main">Set off</button><button id="another">Draw another</button><button id="orders-back">Back</button></div></div></div>
@@ -67,8 +69,8 @@
 {
   const K = [['Move', 'W A S D', 'Shift runs'], ['Crouch, lie down', 'C, Z', 'Space gets up or climbs a low wall'], ['Aim', 'Right mouse', 'wheel zooms, Shift holds your breath'], ['Fire, reload', 'Left mouse, R', ''], ['Set the sights', 'Arrow keys', 'up and down for range, sides for wind, Backspace to zero'],
     ['Ask for range and wind', 'F', 'as the spotter, F measures it yourself'], ['Spotting scope', 'B', 'spotter only; click to have the sniper fire'], ['Switch man', 'T', ''], ['Have your men follow you', '1', ''], ['Other orders', '2 3 4', 'hold, go where I look, free to fire'], ['Who the orders go to', 'Q', 'everyone, or one man'],
-    ['Map, compass', 'M, G', ''], ['Night vision', 'N', ''], ['Wind where you stand', 'K', ''], ['Set the sights to the last call', 'V', ''], ['Range card', 'L', ''], ['Bandage', 'H', ''], ['Your orders', 'Tab', ''], ['Pause', 'Esc', '']];
-  const P = [['Walk', 'Left thumb', 'push right out to run'], ['Look', 'Right thumb', 'drag anywhere on that side'], ['Aim', 'Aim', 'then pinch, or − and +, to zoom'], ['Range and wind', 'Range', 'your spotter calls it; Set to call puts it on the sights'], ['Hold your breath', 'Steady', 'hold it down, then press Fire'], ['Spotting scope', 'Scope', 'spotter only: Range, then Fire has the sniper shoot'], ['Call your men to you', 'Follow me', 'at the top'], ['Other orders and the rest', 'More', ''], ['Orders to one man', 'His name', 'tap it at the top right; tap again for everyone']];
+    ['Map, compass', 'M, G', ''], ['Night vision', 'N', ''], ['Wind where you stand', 'K', ''], ['Set the sights to the last call', 'V', ''], ['Range card', 'L', ''], ['Bandage', 'H', ''], ['Tie a civilian\'s hands', 'E', 'close to him, and not lying down; it takes three seconds'], ['Your orders', 'Tab', ''], ['Pause', 'Esc', '']];
+  const P = [['Walk', 'Left thumb', 'push right out to run'], ['Look', 'Right thumb', 'drag anywhere on that side'], ['Aim', 'Aim', 'then pinch, or − and +, to zoom'], ['Range and wind', 'Range', 'your spotter calls it; Set to call puts it on the sights'], ['Hold your breath', 'Steady', 'hold it down, then press Fire'], ['Spotting scope', 'Scope', 'spotter only: Range, then Fire has the sniper shoot'], ['Call your men to you', 'Follow me', 'at the top'], ['Tie a civilian\'s hands', 'Tie his hands', 'the button shows when you are close; it takes three seconds'], ['Other orders and the rest', 'More', ''], ['Orders to one man', 'His name', 'tap it at the top right; tap again for everyone']];
   const touch = matchMedia('(pointer: coarse)').matches;
   for (const d of document.querySelectorAll('[data-keys]')) d.innerHTML = (touch ? P : K).map(([a, b, c]) => `<p><b>${b}</b><span>${a}${c ? `<small>${c}</small>` : ''}</span></p>`).join('');
 }

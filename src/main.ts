@@ -22,12 +22,20 @@ const thumb = { x: 0, y: 0, run: false }; let steady = false, more = false;
 
 function begin(setup: Setup) {
   now = setup; world = new World(setup, base); hud.reset(); paper.drop = world.drop; paper.clear(); nv = setup.light === 'night'; glass = false; aim = false; fire = false; keys.clear(); mode = 'play'; paper.open = false;
-  for (const i of ['menu', 'pause', 'end', 'map', 'card', 'orders']) show(i, false); show('play', true); show('touch', isTouch()); thumb.x = thumb.y = 0; steady = more = false; sound.start(); sound.hush(false); grab();
+  for (const i of ['menu', 'pause', 'end', 'map', 'card', 'orders']) show(i, false); show('play', true); show('touch', isTouch()); thumb.x = thumb.y = 0; steady = more = false; sound.start(); sound.hush(false); grab(); full();
   world.say('', isTouch() ? 'You are on the ground. Your men are with you. Open the map and take a bearing.' : 'You are on the ground and your men are with you. Press M for the map, G for the compass.', 'info');
 }
 const cv = $<HTMLCanvasElement>('gl');
 function grab() { if (mode !== 'play' || paper.open || isTouch()) return; try { const p = cv.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* the frame may not allow it: the mouse still turns the head */ } }
 document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === cv; if (locked && mode !== 'play') { document.exitPointerLock(); return; } /* asked for just before a pause */ if (was && !locked && mode === 'play' && !paper.open) pause(true); });
+/** full screen may only be asked for by a click, and Escape always leaves it: so the choice is kept, and Start and Carry on go back to it */
+function full(asked = false) {
+  const d = document, no = () => { st.full = false; save(st); tick(); if (asked) d.querySelectorAll('[data-full-no]').forEach(e => { e.textContent = 'This page or browser does not allow it.'; }); };
+  if (!st.full) { if (d.fullscreenElement) d.exitFullscreen().catch(() => {}); return; } if (d.fullscreenElement) return;
+  try { d.documentElement.requestFullscreen().catch(no); } catch { no(); }
+}
+const tick = () => document.querySelectorAll<HTMLInputElement>('[data-full]').forEach(b => { b.checked = st.full; });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && mode === 'play' && !paper.open) pause(true); });
 function pause(on: boolean) { if (on && mode === 'play') { mode = 'pause'; show('pause', true); show('touch', false); if (locked) document.exitPointerLock(); sound.hush(true); keys.clear(); fire = false; } else if (!on && mode === 'pause') { mode = 'play'; show('pause', false); show('touch', isTouch()); sound.hush(false); grab(); } }
 function toggleMap() { paper.open = !paper.open; show('map', paper.open); show('touch', isTouch() && !paper.open); if (paper.open) { if (locked) document.exitPointerLock(); fire = false; aim = false; paper.paint(); } else grab(); }
 
@@ -59,7 +67,7 @@ function press(k: string, repeat = false) {
     case 'Space': if (m.stance > 0 && !w.map.terrain.insideBox(m.x + Math.sin(m.yaw) * 0.75, m.z + Math.cos(m.yaw) * 0.75, 0.15)) w.setStance(m, (m.stance - 1) as Stance); else w.hop(m); break;
     case 'Stance': w.setStance(m, ((m.stance + 1) % 3) as Stance); break; case 'Aim': aim = !(aim || glass); glass = false; break; case 'More': more = !more; break;
     case 'KeyV': if (d && w.call) { m.dialUp = Math.round(w.call.up * 10) / 1e4; m.dialRight = Math.round(w.call.wind * 10) / 1e4; sound.play({ type: 'click', x: 0, y: 0, z: 0, mine: true }, w); } else w.say('', !d ? 'Only the sniper\'s sights can be set.' : 'No call to set. Ask for the range first.', 'info'); break;
-    case 'KeyR': w.reload(m); break; case 'KeyH': w.bandage(m); break; case 'KeyF': w.ask(); break; case 'KeyK': hud.readWind(w); break;
+    case 'KeyR': w.reload(m); break; case 'KeyH': w.bandage(m); break; case 'KeyE': w.cuff(); break; case 'KeyF': w.ask(); break; case 'KeyK': hud.readWind(w); break;
     case 'KeyT': w.swap(); aim = false; glass = false; break; case 'KeyB': if (!d) { glass = !glass; aim = false; } else w.say('', 'Only the spotter carries the spotting scope. Switch to him first.', 'info'); break;
     case 'KeyL': show('card', $('card').classList.contains('hidden')); break; case 'Tab': hud.tasks(); break; case 'Backspace': m.dialUp = m.dialRight = 0; break;
     case 'Digit1': w.command('follow'); break; case 'Digit2': w.command('hold'); break; case 'Digit3': { const h = look(); if (h && Math.hypot(h.x - m.x, h.z - m.z) < 260) w.command('move', { x: h.x, z: h.z }); else w.say('', 'Look at nearer ground to send them there.', 'info'); break; }
@@ -100,7 +108,7 @@ function finish() {
   mode = 'end'; if (locked) document.exitPointerLock(); const w = world, r = w.result!, s = w.stats; show('end', true); show('play', false); show('touch', false); show('map', false); paper.open = false; endT = 0;
   $('again').textContent = now.plan ? 'Try this one again' : 'Go again'; show('new', !!now.plan);
   $('end-h').textContent = r.won ? 'Mission done' : 'Mission failed'; $('end-t').textContent = r.text;
-  $('end-s').innerHTML = [['Time', `${Math.floor(w.time / 60)} min ${Math.round(w.time % 60)} s`], ['Shots fired', String(s.shots)], ['Hits', String(s.hits)], ['Longest hit', s.longest ? `${Math.round(s.longest)} m` : 'none'], ['Alarm', w.alarmT < 0 ? 'never raised' : `after ${Math.floor(w.alarmT / 60)} min ${Math.round(w.alarmT % 60)} s`], ...(s.civilians ? [['Civilians killed', String(s.civilians)]] : [])].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+  $('end-s').innerHTML = [['Time', `${Math.floor(w.time / 60)} min ${Math.round(w.time % 60)} s`], ['Shots fired', String(s.shots)], ['Hits', String(s.hits)], ['Longest hit', s.longest ? `${Math.round(s.longest)} m` : 'none'], ['Alarm', w.alarmT < 0 ? 'never raised' : `after ${Math.floor(w.alarmT / 60)} min ${Math.round(w.alarmT % 60)} s`], ...(s.civilians ? [['Civilians killed', String(s.civilians)]] : []), ...(s.cuffed ? [['Civilians tied up', String(s.cuffed)]] : [])].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 }
 function menu() { mode = 'menu'; for (const i of ['pause', 'end', 'play', 'map', 'card', 'touch', 'orders']) show(i, false); paper.open = false; show('menu', true); sound.hush(true); world = quiet(); }
 /** the fort, going about its business behind the menu */
@@ -120,7 +128,7 @@ function orders() {
 // ---- a touch screen: the left thumb walks, the right one looks, buttons do what the keys do ----
 const text = new Map<string, string>(), put = (id: string, s: string) => { if (text.get(id) !== s) { text.set(id, s); $(id).textContent = s; } };
 function pad() {
-  const w = world, m = w.me, sn = m.role === 'sniper', sc = scoped(); document.documentElement.classList.toggle('scoped', sc); $('touch').classList.toggle('spotter', m.role === 'spotter'); $('touch').classList.toggle('carbine', !sn); show('dial', sc); $('touch').classList.toggle('small', !sn && !glass); show('more', more); document.documentElement.classList.toggle('more', more); put('t-who', w.to ? `Orders to ${w.to.name}` : 'Orders to all'); show('t-bandage', m.bleed > 0 && !m.bandageT && m.bandages > 0);
+  const w = world, m = w.me, sn = m.role === 'sniper', sc = scoped(); document.documentElement.classList.toggle('scoped', sc); $('touch').classList.toggle('spotter', m.role === 'spotter'); $('touch').classList.toggle('carbine', !sn); show('dial', sc); $('touch').classList.toggle('small', !sn && !glass); show('more', more); document.documentElement.classList.toggle('more', more); put('t-who', w.to ? `Orders to ${w.to.name}` : 'Orders to all'); show('t-use', !!w.cuffable()); show('t-bandage', m.bleed > 0 && !m.bandageT && m.bandages > 0);
   const on: Record<string, boolean> = { compass: hud.compass, nv, glass, aim: aim || glass, more }; document.querySelectorAll<HTMLElement>('#touch [data-on]').forEach(b => b.classList.toggle('on', on[b.dataset.on!]));
   put('t-stance', ['Crouch', 'Lie down', 'Stand up'][m.stance]); put('t-fire', glass ? 'Send it' : 'Fire');
   if (sc) { const c = w.call && w.time - w.call.t < 60 ? w.call : null, W = sn ? m.dialRight * 1000 : 0; put('d-up', `Up ${(m.dialUp * 1000).toFixed(1)}`); put('d-wind', sn ? `${Math.abs(W) < 0.05 ? 'Wind 0' : `${Math.abs(W).toFixed(1)} ${W < 0 ? 'left' : 'right'}`}` : w.windCall ? `${Math.abs(w.windCall).toFixed(1)} from ${w.windCall > 0 ? 'left' : 'right'}` : 'Wind 0'); put('d-zoom', `${power().toFixed(power() < 5 ? 1 : 0)}×`); put('dial-t', c ? `${Math.round(c.range)} m, up ${c.up.toFixed(1)}, ${Math.abs(c.wind) < 0.05 ? 'no wind' : `${Math.abs(c.wind).toFixed(1)} ${c.wind < 0 ? 'left' : 'right'}`}` : 'Press Range on a target'); }
@@ -159,9 +167,10 @@ function wire() {
   const pick = (name: 'drop' | 'light' | 'mission' | 'place', v: string) => { if (name === 'drop') st.drop = +v; else (st as unknown as Record<string, string>)[name] = v; save(st); mark(); };
   const mark = () => { document.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(st[b.dataset.pick as 'drop' | 'light' | 'mission' | 'place'])))); $('drop-t').textContent = base.drops[st.drop].text; show('for-random', st.mission === 'random'); show('for-fort', st.mission === 'fort'); if (mode === 'menu') world.setup.light = st.light === 'any' ? 'night' : st.light; };
   document.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(b => b.onclick = () => pick(b.dataset.pick as 'drop', b.dataset.v!)); mark();
-  const go = () => st.mission === 'random' ? orders() : begin({ drop: st.drop, light: light(), seed: roll() }), again = () => now.plan ? begin(now) : begin({ ...now, seed: roll() }); $('go').onclick = go; $('again').onclick = again; $('restart').onclick = again; $('set-off').onclick = () => begin(now); $('another').onclick = orders; $('new').onclick = orders; $('orders-back').onclick = menu; $('resume').onclick = () => pause(false); $('quit').onclick = menu; $('to-menu').onclick = menu; $('map-close').onclick = toggleMap; $('map-clear').onclick = () => paper.clear();
+  const go = () => st.mission === 'random' ? orders() : begin({ drop: st.drop, light: light(), seed: roll() }), again = () => now.plan ? begin(now) : begin({ ...now, seed: roll() }); $('go').onclick = go; $('again').onclick = again; $('restart').onclick = again; $('set-off').onclick = () => begin(now); $('another').onclick = orders; $('new').onclick = orders; $('orders-back').onclick = menu; $('resume').onclick = () => { pause(false); full(); }; $('quit').onclick = menu; $('to-menu').onclick = menu; $('map-close').onclick = toggleMap; $('map-clear').onclick = () => paper.clear();
   const sens = $<HTMLInputElement>('sens'), vol = $<HTMLInputElement>('vol'), q = $<HTMLSelectElement>('quality'), inv = $<HTMLInputElement>('invert'); sens.value = String(st.sens); vol.value = String(st.volume); q.value = st.quality; inv.checked = st.invert;
   sens.oninput = () => { st.sens = +sens.value; save(st); }; vol.oninput = () => { st.volume = +vol.value; sound.volume = st.volume; save(st); }; q.onchange = () => { st.quality = q.value as typeof st.quality; ren.setQuality(st.quality); save(st); }; inv.onchange = () => { st.invert = inv.checked; save(st); };
+  tick(); document.querySelectorAll<HTMLInputElement>('[data-full]').forEach(b => { b.onchange = () => { st.full = b.checked; save(st); tick(); full(true); }; });
   $('card-rows').innerHTML = dope(WEAPONS.rifle).map(c => `<tr><td>${c.range}</td><td>${c.up.toFixed(1)}</td><td>${(c.wind * 4).toFixed(1)}</td><td>${c.time.toFixed(1)}</td></tr>`).join('');
   window.addEventListener('resize', () => { if (paper.open) paper.paint(); });
 }

@@ -8754,7 +8754,7 @@ var Hud = class {
     if (o.scoped) this.sights(g, W2, H, r, w, eye2, o);
     if (!(o.scoped && document.documentElement.classList.contains("touch"))) this.drawCompass(g, W2, H, r, w, dt);
     const hp = !me.alive ? "Dead" : me.bleed ? `<b class="bad">${document.documentElement.classList.contains("touch") ? "Bleeding" : "Bleeding: press H"}</b>` : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? "Hurt" : "Unhurt";
-    this.set("me", `<h2>${me.name} <span>${me.title}</span></h2><p>${me.reloadT ? "Reloading" : me.bandageT ? "Bandaging" : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? "" : "s"}`}</p><p>${STANCES[me.stance]} \xB7 ${hp}</p>`);
+    this.set("me", `<h2>${me.name} <span>${me.title}</span></h2><p>${me.reloadT ? "Reloading" : me.bandageT ? "Bandaging" : w.cuffing ? "Tying his hands" : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? "" : "s"}`}</p><p>${STANCES[me.stance]} \xB7 ${hp}</p>${!document.documentElement.classList.contains("touch") && w.cuffable() ? "<p>E to tie his hands</p>" : ""}`);
     const kin = w.ordered, all = kin.length === w.others.filter((m) => m.alive).length, line1 = (m) => {
       const d = Math.hypot(m.x - me.x, m.z - me.z), far = d < 8 ? "" : `, ${Math.round(d / 5) * 5} m off`, lead = m.order.lead;
       return !m.alive ? '<b class="bad">dead</b>' : `${m.order.kind === "follow" ? lead && lead !== me ? `with ${lead.name}` : "with you" : m.order.kind === "move" ? "moving" : "holding"}${far}${m.free ? ", free to fire" : ""}${m.bleed || m.hp < 60 ? ', <b class="bad">hurt</b>' : ""}`;
@@ -9536,7 +9536,7 @@ var Sound = class {
 
 // src/ui/settings.ts
 var KEY = "khyber-rescue.settings";
-var D2 = { sens: 1, quality: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "medium" : "high", volume: 0.8, invert: false, drop: 0, light: "night", mission: "random", place: "any" };
+var D2 = { sens: 1, quality: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "medium" : "high", volume: 0.8, invert: false, full: false, drop: 0, light: "night", mission: "random", place: "any" };
 function load() {
   try {
     return { ...D2, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -9599,6 +9599,7 @@ function begin(setup) {
   sound.start();
   sound.hush(false);
   grab();
+  full();
   world.say("", isTouch() ? "You are on the ground. Your men are with you. Open the map and take a bearing." : "You are on the ground and your men are with you. Press M for the map, G for the compass.", "info");
 }
 var cv = $2("gl");
@@ -9619,6 +9620,33 @@ document.addEventListener("pointerlockchange", () => {
     return;
   }
   if (was && !locked && mode === "play" && !paper.open) pause(true);
+});
+function full(asked = false) {
+  const d = document, no = () => {
+    st.full = false;
+    save(st);
+    tick();
+    if (asked) d.querySelectorAll("[data-full-no]").forEach((e) => {
+      e.textContent = "This page or browser does not allow it.";
+    });
+  };
+  if (!st.full) {
+    if (d.fullscreenElement) d.exitFullscreen().catch(() => {
+    });
+    return;
+  }
+  if (d.fullscreenElement) return;
+  try {
+    d.documentElement.requestFullscreen().catch(no);
+  } catch {
+    no();
+  }
+}
+var tick = () => document.querySelectorAll("[data-full]").forEach((b) => {
+  b.checked = st.full;
+});
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && mode === "play" && !paper.open) pause(true);
 });
 function pause(on) {
   if (on && mode === "play") {
@@ -9766,6 +9794,9 @@ function press(k, repeat = false) {
       break;
     case "KeyH":
       w.bandage(m);
+      break;
+    case "KeyE":
+      w.cuff();
       break;
     case "KeyF":
       w.ask();
@@ -9919,7 +9950,7 @@ function finish() {
   show("new", !!now.plan);
   $2("end-h").textContent = r.won ? "Mission done" : "Mission failed";
   $2("end-t").textContent = r.text;
-  $2("end-s").innerHTML = [["Time", `${Math.floor(w.time / 60)} min ${Math.round(w.time % 60)} s`], ["Shots fired", String(s.shots)], ["Hits", String(s.hits)], ["Longest hit", s.longest ? `${Math.round(s.longest)} m` : "none"], ["Alarm", w.alarmT < 0 ? "never raised" : `after ${Math.floor(w.alarmT / 60)} min ${Math.round(w.alarmT % 60)} s`], ...s.civilians ? [["Civilians killed", String(s.civilians)]] : []].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+  $2("end-s").innerHTML = [["Time", `${Math.floor(w.time / 60)} min ${Math.round(w.time % 60)} s`], ["Shots fired", String(s.shots)], ["Hits", String(s.hits)], ["Longest hit", s.longest ? `${Math.round(s.longest)} m` : "none"], ["Alarm", w.alarmT < 0 ? "never raised" : `after ${Math.floor(w.alarmT / 60)} min ${Math.round(w.alarmT % 60)} s`], ...s.civilians ? [["Civilians killed", String(s.civilians)]] : [], ...s.cuffed ? [["Civilians tied up", String(s.cuffed)]] : []].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
 }
 function menu() {
   mode = "menu";
@@ -9970,6 +10001,7 @@ function pad() {
   show("more", more);
   document.documentElement.classList.toggle("more", more);
   put("t-who", w.to ? `Orders to ${w.to.name}` : "Orders to all");
+  show("t-use", !!w.cuffable());
   show("t-bandage", m.bleed > 0 && !m.bandageT && m.bandages > 0);
   const on = { compass: hud.compass, nv, glass: glass2, aim: aim || glass2, more };
   document.querySelectorAll("#touch [data-on]").forEach((b) => b.classList.toggle("on", on[b.dataset.on]));
@@ -10171,7 +10203,10 @@ function wire() {
   $2("another").onclick = orders;
   $2("new").onclick = orders;
   $2("orders-back").onclick = menu;
-  $2("resume").onclick = () => pause(false);
+  $2("resume").onclick = () => {
+    pause(false);
+    full();
+  };
   $2("quit").onclick = menu;
   $2("to-menu").onclick = menu;
   $2("map-close").onclick = toggleMap;
@@ -10199,6 +10234,15 @@ function wire() {
     st.invert = inv.checked;
     save(st);
   };
+  tick();
+  document.querySelectorAll("[data-full]").forEach((b) => {
+    b.onchange = () => {
+      st.full = b.checked;
+      save(st);
+      tick();
+      full(true);
+    };
+  });
   $2("card-rows").innerHTML = dope(WEAPONS.rifle).map((c) => `<tr><td>${c.range}</td><td>${c.up.toFixed(1)}</td><td>${(c.wind * 4).toFixed(1)}</td><td>${c.time.toFixed(1)}</td></tr>`).join("");
   window.addEventListener("resize", () => {
     if (paper.open) paper.paint();

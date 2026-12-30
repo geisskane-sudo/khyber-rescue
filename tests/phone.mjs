@@ -1,4 +1,4 @@
-// The touch controls at phone size. Needs the built game on :8080. Run: node tests/phone.mjs, or one part of it: walk, aim, squad, map, tall (they can run side by side)
+// The touch controls at phone size. Needs the built game on :8080. Run: node tests/phone.mjs, or one part of it: walk, aim, squad, use, map, tall (they can run side by side)
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(process.env.PW ?? import.meta.url)('playwright'); let bad = 0; const check = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) bad++; };
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), cx = await b.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }), p = await cx.newPage(); p.on('pageerror', e => check(false, 'page error: ' + e.message));
@@ -22,6 +22,9 @@ const f = await (await p.$('#t-fire')).boundingBox(); await T('touchStart', [[f.
 }
 if (part('squad')) {
 await p.tap('[data-k=KeyT]'); await W(400); check(await ev(() => __kr.world.me.role === 'spotter'), 'Switch man'); await p.tap('[data-k=KeyB]'); await W(600); await face(); await p.tap('[data-k=KeyF]'); await W(300); await S('glass'); await p.tap('[data-k=KeyB]'); await p.tap('[data-k=KeyG]'); await p.tap('[data-k=More]'); await W(1500); await S('more'); await p.tap('[data-k=KeyQ]'); check(await ev(() => __kr.world.to === __kr.world.squad[0]), 'Orders to, from More'); await p.tap('[data-k=KeyQ]'); await p.tap('[data-k=KeyQ]'); await p.tap('[data-k=Digit1]'); check(await ev(() => __kr.world.others.every(m => m.order.kind === 'follow')), 'Follow me'); await p.tap('#other [data-man="2"]'); await W(300); check(await ev(() => __kr.world.to === __kr.world.squad[2]), 'tapping a name gives him the orders'); await S('one'); await p.tap('#other [data-man="2"]'); check(await ev(() => __kr.world.to === null), 'and tapping again, everyone');
+}
+if (part('use')) {
+check(!(await p.isVisible('#t-use')), 'no button for tying hands with nobody near'); await ev(() => { const w = __kr.world, m = w.me, f = w.folk[0], c = f.civ; for (const g of w.guards) g.brain.thinkT = 1e9; w.beasts.length = 0; m.stance = 1; c.inside = c.asleep = f.sit = false; f.x = m.x + 1.2; f.z = m.z; f.y = w.space.walkY(f.x, f.z); c.temper = 'freeze'; c.does = 'work'; c.route = [{ x: f.x, z: f.z }, { x: f.x, z: f.z }]; c.leg = 0; c.waitT = c.thinkT = c.doesT = 1e9; w.input.yaw = Math.PI / 2; }); await until('!document.getElementById("t-use").classList.contains("hidden")', 'a civilian in reach: the button comes up'); await S('use'); await p.tap('#t-use'); await until('__kr.world.stats.cuffed === 1', 'and ties his hands'); check(!(await p.isVisible('#t-use')), 'then goes away');
 }
 if (part('map')) {
 await p.tap('[data-k=KeyM]'); await W(400); await T('touchStart', [[380, 220]]); await T('touchMove', [[330, 120]]); await T('touchEnd', []); await p.touchscreen.tap(450, 200); await W(300); await S('map'); await p.tap('#map-close'); check(await p.isVisible('#touch'), 'the map opens and folds');

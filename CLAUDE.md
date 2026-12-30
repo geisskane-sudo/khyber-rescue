@@ -53,7 +53,7 @@ Working order from here. The owner chose random places first, then the walk in, 
 - `node scripts/build.mjs` → `dist/` (committed). `node scripts/serve.mjs 8080` serves it. `tsc --noEmit -p .` type-checks.
 - If esbuild cannot be installed: `mkdir -p node_modules; ln -s /opt/npm-tools/node_modules/esbuild node_modules/; ln -s /opt/npm-tools/node_modules/@esbuild node_modules/`.
 - `node scripts/run.mjs tests/sim.ts`: rules without a browser (must all PASS). `tests/play.ts [n]`: a bot plays the mission n times from each side; it should win most. `tests/play.ts n place`: drawn missions there. `tests/places.ts`: every place is fair and can be drawn.
-- Browser, with the server running and `PW=/opt/npm-tools/node_modules/x.js`: `node tests/keys.mjs` (keyboard and mouse), `node tests/phone.mjs` (touch, both ways up), `node tests/look.mjs [names]` (pictures to /tmp/kr). `window.__kr` reaches the running game.
+- Browser, with the server running and `PW=/opt/npm-tools/node_modules/x.js`: `node tests/keys.mjs` (keyboard and mouse), `node tests/full.mjs` (full screen), `node tests/phone.mjs` (touch, both ways up), `node tests/look.mjs [names]` (pictures to /tmp/kr). `window.__kr` reaches the running game.
 
 ## Where things are (src/)
 (More in each area's notes.)
