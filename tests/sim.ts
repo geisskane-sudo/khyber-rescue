@@ -1,0 +1,38 @@
+// The rules without a browser. Run: node scripts/run.mjs tests/sim.ts
+import { World, STEP } from '../src/sim/world';
+import { solve, zero } from '../src/sim/ballistics';
+import { buildCompound } from '../src/map/compound';
+let bad = 0; const check = (ok: unknown, m: string) => { console.log((ok ? 'PASS ' : 'FAIL ') + m); if (!ok) bad++; };
+const map = buildCompound(), mk = (seed = 1, drop = 0, light: 'night' | 'day' = 'night') => new World({ drop, light, seed }, map);
+const run = (w: World, s: number, f?: () => void) => { for (let i = 0; i < s / STEP && !w.result; i++) { f?.(); w.step(); w.events.length = 0; } };
+const put = (w: World, k: 0 | 1, x: number, z: number, st: 0 | 1 | 2 = 2) => { const m = w.squad[k]; m.x = x; m.z = z; m.y = w.space.walkY(x, z); m.stance = st; m.low = st; m.path = []; m.order = { kind: 'hold', x, z, run: false }; };
+
+// 1. an untouched night stays quiet, and nobody falls off the map or gets stuck
+{ const w = mk(); for (const m of w.squad) m.order.kind = 'hold'; const seen = new Set<number>(); run(w, 240, () => { for (const g of w.guards) if (g.speed > 0.5) seen.add(g.id); });
+  check(w.alarmT < 0 && !w.guards.some(g => g.brain!.mood === 'alert'), 'left alone, the fort raises no alarm in four minutes'); check(seen.size >= 5, `patrols walk (${seen.size} men moved)`); }
+// 2. a true solution hits at every range; the same shot with the wind ignored misses far out
+const spots: [number, number][] = [[-552, -92], [-560, -100], [400, 0], [560, 0]];
+for (const [x, z] of spots) {
+  const w = mk(3); w.wind.speed = 6; put(w, 0, x, z); const m = w.me, g = w.guards[0]; g.brain!.waitT = 999; run(w, 1); w.me.low = 2; const e = m.eye(), p = g.chest(), D = Math.hypot(p.x - e.x, p.z - e.z);
+  if (w.sees(m, p) < 0.05) { console.log('  (no line from', x, z, ')'); continue; }
+  const s = solve(m.weapon, e, p, (a, b, c) => w.windAt({ x: a, y: b, z: c })), yaw = Math.atan2(p.x - e.x, p.z - e.z), pitch = Math.atan2(p.y - e.y, D);
+  m.dialUp = s.up - zero(m.weapon); m.dialRight = s.right; w.input.yaw = yaw; w.input.pitch = pitch; w.fire(m, yaw, pitch, { man: g, p }); run(w, 3);
+  check(!g.alive, `a true solution kills at ${Math.round(D)} m (up ${(m.dialUp * 1000).toFixed(1)}, ${(s.right * 1000).toFixed(1)} right)`);
+}
+// 3. the spotter's call is good enough to hit with
+{ let hit = 0, n = 0; for (let seed = 1; seed <= 12; seed++) { const w = mk(seed); put(w, 0, -552, -92); put(w, 1, -550, -91); const g = w.guards[0]; run(w, 0.5); const p = g.chest(), e = w.me.eye(); if (w.sees(w.me, p) < 0.1) continue; n++;
+  const aim = () => { const q = g.chest(), f = w.me.eye(); w.input.yaw = Math.atan2(q.x - f.x, q.z - f.z); w.input.pitch = Math.atan2(q.y - f.y, Math.hypot(q.x - f.x, q.z - f.z)); }; aim(); w.step(); w.ask(); run(w, 2.2, aim); if (!w.call) continue;
+  w.me.dialUp = w.call.up / 1000; w.me.dialRight = w.call.wind / 1000; aim(); w.fire(w.me, w.input.yaw, w.input.pitch); run(w, 2); if (g.hp < 100) hit++; }
+  check(n > 4 && hit / n > 0.5, `shooting on the spotter's call at ~400 m hits ${hit} of ${n}`); }
+// 4. as the spotter, 'send it' makes the sniper fire
+{ const w = mk(5); put(w, 0, -552, -92); put(w, 1, -550, -91); w.swap(); check(w.me.role === 'spotter', 'switching men'); const g = w.guards[0]; const aim = () => { const q = g.chest(), f = w.me.eye(); w.input.yaw = Math.atan2(q.x - f.x, q.z - f.z); w.input.pitch = Math.atan2(q.y - f.y, Math.hypot(q.x - f.x, q.z - f.z)); }; aim(); run(w, 0.3, aim); w.ask(); w.send(); run(w, 6, aim); check(w.stats.shots === 1, 'the sniper fires on the spotter\'s word: ' + (g.alive ? 'missed' : 'hit')); }
+// 5. walking up to the gate ends badly
+{ const w = mk(7); put(w, 0, -224, -288, 0); put(w, 1, -226, -287, 0); run(w, 60); check(w.alarmT >= 0, 'standing at the gate raises the alarm'); check(w.squad.some(m => m.hp < 100), 'and they shoot'); console.log('   squad', w.squad.map(m => Math.round(m.hp)), 'after', Math.round(w.time), 's'); }
+// 6. the mission can be won
+{ const w = mk(9); put(w, 0, -552, -92); put(w, 1, -550, -91); w.guards[0].hp = 0; w.kill(w.guards[0], 0); w.kill(w.guards[1], 0); w.tasks[0].done = true; const r = w.drop.rv; put(w, 0, r.x, r.z); put(w, 1, r.x + 2, r.z); run(w, 0.1); check(w.result?.won, 'both men at the meeting place: won'); }
+// 7. the radio brings help, and does not if he is dead
+{ const w = mk(11); w.alarm(); run(w, 95); check(w.reinforced, 'ninety seconds on the radio brings more men'); const v = mk(11); v.alarm(); v.kill(v.guards[1], 0); run(v, 95); check(!v.reinforced, 'no radio operator, no help'); }
+// 8. your mate follows
+{ const w = mk(13); put(w, 0, w.squad[0].x, w.squad[0].z, 0); w.other.order.kind = 'follow'; w.input.yaw = Math.PI; w.input.f = 1; run(w, 40); check(Math.hypot(w.me.x - w.other.x, w.me.z - w.other.z) < 12, 'your mate keeps up'); }
+{ const w = mk(15), t = performance.now(); run(w, 20); console.log('ms per simulated second', ((performance.now() - t) / 20).toFixed(1)); w.alarm(); for (const g of w.guards) { g.brain!.mood = 'alert'; g.brain!.last = { x: w.me.x, z: w.me.z }; g.brain!.lastT = w.time; } const t2 = performance.now(); run(w, 20); console.log('  in a fight', ((performance.now() - t2) / 20).toFixed(1)); }
+console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

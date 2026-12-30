@@ -1,0 +1,19 @@
+// Runs the built game in a headless browser and takes pictures. Needs: node scripts/serve.mjs 8080. Run: node tests/look.mjs [shot ...]
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+const req = createRequire(process.env.PW ?? import.meta.url), { chromium } = req('playwright'), want = process.argv.slice(2), O = '/tmp/kr'; mkdirSync(O, { recursive: true });
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1200, height: 720 } });
+p.on('pageerror', e => console.log('PAGE ERROR', e.message)); p.on('console', m => { if (m.type() === 'error' && !/ERR_|Failed to load/.test(m.text())) console.log('console:', m.text().slice(0, 400)); });
+await p.goto('http://localhost:8080/'); await p.waitForFunction('window.__kr && __kr.mode === "menu"', null, { timeout: 120000 }); await p.waitForTimeout(2500);
+const shot = async n => { if (!want.length || want.includes(n)) { await p.screenshot({ path: `${O}/${n}.png`, timeout: 120000 }); console.log('shot', n); } };
+await shot('menu'); await p.click('#go'); await p.waitForTimeout(1500);
+/** stand man k at x, z and look at a point */
+const pose = (k, x, z, st, to, o = {}) => p.evaluate(([k, x, z, st, to, o]) => { const w = __kr.world; for (const g of w.guards) g.brain.thinkT = 1e9; if (w.who !== k) w.swap(); w.squad.forEach((m, i) => { const q = i === k ? 0 : 2.2; m.x = x + q; m.z = z + q * 0.4; m.y = w.space.walkY(m.x, m.z); m.stance = st; m.low = st; m.order = { kind: 'hold', x: m.x, z: m.z, run: false }; m.path = []; }); const m = w.me, t = to === 'leader' ? w.guards[0].chest() : to === 'airmen' ? w.airmen[0].chest() : to === 'mate' ? w.other.chest() : to, e = m.eye(), y = t.y ?? w.space.y(t.x, t.z) + 1; w.input.yaw = Math.atan2(t.x - e.x, t.z - e.z); w.input.pitch = Math.atan2(y - e.y, Math.hypot(t.x - e.x, t.z - e.z)); __kr.nv = o.nv ?? true; __kr.aim = !!o.aim; __kr.glass = !!o.glass; if (o.mag) { __kr.mag.rifle = o.mag; __kr.mag.glass = o.mag; } }, [k, x, z, st, to, o]);
+const go = async (n, ...a) => { if (want.length && !want.includes(n)) return; await pose(...a); await p.waitForTimeout(3500); await pose(...a); await p.waitForTimeout(900); await shot(n); };
+await go('bare', 0, -160, 240, 0, { x: -300, z: 60 }, { nv: false }); await go('nv', 0, -160, 240, 0, { x: -300, z: 60 });
+await go('mate', 0, -160, 240, 0, 'mate'); await go('fort', 0, -552, -92, 1, { x: -222, z: -318 }); await go('scope', 0, -552, -92, 2, 'leader', { aim: true, mag: 12 }); await go('scope25', 0, -552, -92, 2, 'airmen', { aim: true, mag: 25 });
+await go('glass', 1, -552, -92, 2, 'leader', { glass: true, mag: 18 }); await go('carbine', 1, -160, 240, 0, { x: -300, z: 60 }); await go('near', 0, -221, -313, 0, 'airmen'); await go('yard', 0, -214, -309, 0, { x: -230, z: -312 }); await go('gate', 0, -226, -289, 1, { x: -220.4, z: -296.4 });
+await p.evaluate(() => { __kr.world.setup.light = 'day'; }); await go('daymate', 0, -160, 240, 0, 'mate', { nv: false }); await go('day', 0, 400, 0, 1, { x: -222, z: -318 }, { nv: false });
+if (!want.length || want.includes('compass')) { await pose(0, -160, 240, 0, { x: -300, z: 60 }); await p.keyboard.press('g'); await p.waitForTimeout(4000); await shot('compass'); await p.keyboard.press('g'); }
+if (!want.length || want.includes('map')) { await p.keyboard.press('m'); await p.waitForTimeout(600); await p.mouse.move(500, 480); await p.mouse.down(); await p.mouse.move(330, 300, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(300); await shot('map'); await p.keyboard.press('m'); }
+console.log(JSON.stringify(await p.evaluate(() => ({ mode: __kr.mode, t: __kr.world.time, says: __kr.world.says.slice(-4).map(s => s.text) })))); await b.close();

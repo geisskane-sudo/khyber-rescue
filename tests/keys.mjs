@@ -1,0 +1,17 @@
+// The controls, by real keys and mouse in a browser. Needs the built game on :8080. Run: node tests/keys.mjs
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(process.env.PW ?? import.meta.url)('playwright'); let bad = 0; const check = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) bad++; };
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 700, height: 420 } }); p.on('pageerror', e => check(false, 'page error: ' + e.message));
+await p.goto('http://localhost:8080/'); await p.waitForFunction('window.__kr && __kr.mode === "menu"', null, { timeout: 120000 });
+const ev = f => p.evaluate(f), until = (f, m) => p.waitForFunction(f, null, { timeout: 60000 }).then(() => check(true, m), () => check(false, m));
+await p.click('[data-pick=drop][data-v="1"]'); check((await p.textContent('#drop-t')).includes('south-east'), 'choosing the way in'); await p.click('#go'); await p.waitForTimeout(500);
+check(await ev(() => __kr.mode === 'play' && __kr.world.drop.name === 'East'), 'the operation starts');
+const at = await ev(() => [__kr.world.me.x, __kr.world.me.z]); await p.keyboard.down('w'); await p.waitForTimeout(5000); await p.keyboard.up('w'); const to = await ev(() => [__kr.world.me.x, __kr.world.me.z]); check(Math.hypot(at[0] - to[0], at[1] - to[1]) > 0.5, 'W walks');
+const y0 = await ev(() => __kr.world.input.yaw); await p.mouse.move(300, 200); await p.mouse.move(380, 200, { steps: 4 }); await p.waitForTimeout(400); check(await ev(() => __kr.world.input.yaw) < y0 - 0.05, 'the mouse turns the head to the right');
+await p.keyboard.press('z'); await until('__kr.world.me.low > 1.9', 'Z lies down'); await p.mouse.click(350, 210, { button: 'right' }); await until('__kr.world.me.aimK > 0.95', 'the right button brings the sights up');
+await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowLeft'); check(await ev(() => Math.abs(__kr.world.me.dialUp - 2e-4) < 1e-9 && __kr.world.me.dialRight < 0), 'the arrows set the sights');
+await p.mouse.down(); await p.waitForTimeout(700); await p.mouse.up(); check(await ev(() => __kr.world.stats.shots === 1 && __kr.world.me.mag === 4), 'the left button fires once');
+await p.keyboard.press('t'); await until('__kr.world.me.role === "spotter"', 'T switches man'); await p.keyboard.press('b'); await p.waitForTimeout(500); await p.screenshot({ path: '/tmp/kr/keys.png' }); await p.keyboard.press('1'); check(await ev(() => __kr.world.other.order.kind === 'follow'), '1 calls him to you');
+await p.keyboard.press('m'); await p.waitForTimeout(300); check(await p.isVisible('#paper'), 'M opens the map'); await p.keyboard.press('m'); check(!(await p.isVisible('#paper')) && await ev(() => __kr.mode === 'play'), 'and folds it');
+await p.keyboard.press('l'); check(await p.isVisible('#card'), 'L shows the range card'); await p.keyboard.press('p'); await p.waitForTimeout(300); check(await p.isVisible('#pause'), 'P pauses'); await p.screenshot({ path: '/tmp/kr/pause.png' }); await p.click('#resume'); check(await ev(() => __kr.mode === 'play'), 'and carries on');
+await p.keyboard.press('p'); await p.waitForTimeout(200); await p.click('#quit'); check(await ev(() => __kr.mode === 'menu'), 'back to the briefing'); await b.close(); console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);

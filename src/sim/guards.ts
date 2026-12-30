@@ -1,0 +1,118 @@
+// The men who hold the fort, each with his own eyes, ears and nerve. A guard goes from routine to suspicion to alarm;
+// he acts on what he himself has seen or heard, or been told by someone near enough to shout to him.
+import { clamp, angleDiff } from '../core/math';
+import type { World } from './world';
+import type { Man, Mood } from './man';
+import { solve } from './ballistics';
+import type { P } from '../map/compound';
+
+/** how far a man standing still in the open is noticed */
+const SIGHT = { night: 75, dawn: 190, day: 420 };
+const mood = (g: Man, m: Mood, w: World) => { const b = g.brain!; if (b.mood !== m) { b.mood = m; b.moodT = w.time; b.goal = null; g.path = []; } };
+const about = (w: World, p: P, e: number): P => ({ x: p.x + w.rng.gauss() * e, z: p.z + w.rng.gauss() * e });
+
+/** a sound at (x, z): heard within `far`, placed well within `near`. `from` is where a bullet's snap seems to come from */
+export function hear(w: World, x: number, z: number, far: number, near: number, weight: number, from?: P) {
+  for (const g of w.guards) {
+    if (!g.alive) continue; const b = g.brain!, d = Math.hypot(g.x - x, g.z - z); if (d > far) continue;
+    if (weight > 1 && !from) { // footsteps
+      if (b.mood === 'routine' && w.rng.next() < 0.35 * (1 - d / far) * weight / 2) { b.last = about(w, { x, z }, d * 0.15); b.lastT = w.time; mood(g, 'suspicious', w); }
+      continue;
+    }
+    if (far > 100) b.nerve += near > d ? 1 : 0.35;
+    const src = from ?? { x, z }, D = Math.hypot(src.x - g.x, src.z - g.z);
+    if (b.mood === 'alert') continue;
+    if (far > 2 || from) { b.last = about(w, { x: g.x + (src.x - g.x) * Math.min(1, 160 / Math.max(1, D)), z: g.z + (src.z - g.z) * Math.min(1, 160 / Math.max(1, D)) }, d < near ? 15 : 45); b.lastT = w.time; }
+    if (b.nerve >= 1.9) raise(w, g, null, 60); else if (b.mood === 'routine') { mood(g, 'suspicious', w); if (w.rng.next() < 0.4) w.emit({ type: 'shout', x: g.x, y: g.y + 1.6, z: g.z, k: 0.4 }); }
+  }
+}
+/** this man is now sure there is an enemy about; a moment later he shouts it */
+export function raise(w: World, g: Man, who: Man | null, err: number) {
+  const b = g.brain!; if (who) { b.last = about(w, who, err); b.lastT = w.time; }
+  if (b.mood === 'alert') return; mood(g, 'alert', w); g.sit = false; b.react = 0.5 + w.rng.next() * 0.9; b.shoutT = w.time + 0.7 + w.rng.next() * 0.9;
+}
+function shout(w: World, g: Man) {
+  w.emit({ type: 'shout', x: g.x, y: g.y + 1.6, z: g.z, k: 1 }); const b = g.brain!, f = w.map.yard; let near = Math.hypot(g.x - f.x, g.z - f.z) < 130;
+  for (const o of w.guards) if (o !== g && o.alive && Math.hypot(o.x - g.x, o.z - g.z) < 130) { const c = o.brain!; if (b.last) { c.last = about(w, b.last, 14); c.lastT = w.time; } if (c.mood !== 'alert') { mood(o, 'alert', w); o.sit = false; c.react = 0.8 + w.rng.next() * 1.5; } }
+  if (near) w.alarm();
+}
+
+function look(w: World, g: Man, dt: number) {
+  const b = g.brain!, e = g.eye(), base = SIGHT[w.setup.light] * (b.mood === 'alert' ? 1.7 : b.mood === 'routine' ? 1 : 1.3) * (g.perch ? 1.25 : 1); let best = 0; b.sees = null;
+  for (const m of w.squad) {
+    if (!m.alive) continue; const dx = m.x - g.x, dz = m.z - g.z, d = Math.hypot(dx, dz), off = Math.abs(angleDiff(g.yaw, Math.atan2(dx, dz)));
+    let far = base * m.show; for (const l of w.map.lamps) if (Math.hypot(l.x - m.x, l.z - m.z) < l.reach) far = Math.max(far, 260 * m.show);
+    if (w.time - m.shotT < 0.4 && w.setup.light !== 'day') far = Math.max(far, 170);
+    const cover = w.map.terrain.cover[w.map.terrain.idxAt(m.x, m.z)]; if (m.low > 1.4) far *= 1 - cover * 0.6;
+    if (d > far || (off > 1.0 && d > 5) ) continue;
+    const c = m.chest(), v = Math.max(w.space.sight(e.x, e.y, e.z, c.x, c.y, c.z), 0.8 * w.space.sight(e.x, e.y, e.z, c.x, m.y + m.eyeUp, c.z)); if (v < 0.15) continue;
+    const k = v * (1 - d / far) * (off > 0.6 ? 0.45 : 1); if (k > best) { best = k; b.sees = m; }
+  }
+  b.sure = clamp(b.sure + (best > 0 ? dt * (0.35 + best * 3.2) * (b.mood === 'alert' ? 3 : 1) : -dt * 0.12), 0, 1);
+  if (b.sees && b.sure >= 1) { b.last = { x: b.sees.x, z: b.sees.z }; b.lastT = w.time; raise(w, g, b.sees, 1); }
+  else { if (b.sees && b.sure > 0.45 && b.mood === 'routine') { b.last = about(w, b.sees, 6); b.lastT = w.time; mood(g, 'suspicious', w); } if (b.sure < 1) b.sees = null; }
+  // a dead friend is as good as a shot
+  for (const o of w.guards) if (!o.alive && o.deadT > 1 && !b.found.has(o)) {
+    const d = Math.hypot(o.x - g.x, o.z - g.z), lit = w.map.lamps.some(l => Math.hypot(l.x - o.x, l.z - o.z) < l.reach), far = w.setup.light === 'night' ? lit ? 60 : 16 : 90;
+    if (d < far && (d < 4 || Math.abs(angleDiff(g.yaw, Math.atan2(o.x - g.x, o.z - g.z))) < 0.95) && w.space.sight(e.x, e.y, e.z, o.x, o.y + 0.3, o.z) > 0.2) { b.found.add(o); if (b.mood !== 'alert') { b.last ??= about(w, o, 50); raise(w, g, null, 0); } }
+  }
+}
+const turn = (g: Man, yaw: number, dt: number, k = 4) => { g.yaw += angleDiff(g.yaw, yaw) * Math.min(1, dt * k); };
+
+export function think(w: World, g: Man, dt: number) {
+  const b = g.brain!, post = g.post!; b.thinkT -= dt; b.nerve = Math.max(0, b.nerve - dt * 0.02);
+  if (b.thinkT <= 0) { b.thinkT = 0.1; look(w, g, 0.1); }
+  if (b.shoutT > 0 && w.time > b.shoutT) { b.shoutT = -1; shout(w, g); }
+  if (b.mood === 'routine') {
+    g.aim = false; g.stance = 0; const p = post.route[b.leg % post.route.length], there = g.perch ? true : w.go(g, p.x, p.z, 1.25, dt, 0.8); if (!there) { g.sit = false; return; }
+    g.sit = !!post.sit && w.alarmT < 0; b.waitT -= dt; b.lookT -= dt; w.move(g, 0, 0, dt);
+    if (b.lookT <= 0) { b.lookT = 2.5 + w.rng.next() * 5; b.look = post.face !== undefined ? post.face + (w.rng.next() * 2 - 1) * (post.sweep ?? 1) : g.yaw + (w.rng.next() * 2 - 1) * 1.6; }
+    turn(g, b.look, dt, 1.6); if (b.waitT <= 0) { b.waitT = w.rng.range(post.wait[0], post.wait[1]) * (w.alarmT >= 0 ? 0.6 : 1); b.leg++; }
+    return;
+  }
+  if (b.mood === 'suspicious') {
+    const since = w.time - b.moodT; g.sit = false; g.aim = since < 6; const p = b.last!;
+    if (since < 5 || g.perch || !p) { w.move(g, 0, 0, dt); if (p) turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 3); }
+    else if (since < 45 && post.role !== 'radio' && post.role !== 'leader') { // he goes a little way to see
+      if (!b.goal) { const d = Math.hypot(p.x - g.x, p.z - g.z), k = Math.min(1, 45 / Math.max(1, d)); b.goal = { x: g.x + (p.x - g.x) * k, z: g.z + (p.z - g.z) * k }; }
+      if (w.go(g, b.goal.x, b.goal.z, 1.5, dt, 1.5)) { b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.8; b.look = g.yaw + (w.rng.next() * 2 - 1) * 1.8; } turn(g, b.look, dt, 2); }
+    } else w.move(g, 0, 0, dt);
+    if (since > 60 || (post.role !== 'patrol' && since > 40)) { b.sure = 0; mood(g, 'routine', w); }
+    return;
+  }
+  if (b.mood === 'search') {
+    g.aim = true; g.stance = 0; if (!b.goal) { b.goal = about(w, b.last ?? w.map.yard, 30); b.burst = 0; }
+    if (g.perch || w.go(g, b.goal.x, b.goal.z, 2.1, dt, 2)) { b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.5; b.look = g.yaw + (w.rng.next() * 2 - 1) * 2; if (++b.burst > 3) b.goal = null; } turn(g, b.look, dt, 2.5); }
+    else if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 3);
+    if (w.time - b.moodT > 110) { b.sure = 0; b.nerve = 0; mood(g, 'routine', w); }
+    return;
+  }
+  // alert
+  g.sit = false; const see = b.sees, since = w.time - b.lastT, p = b.last; b.react -= dt;
+  if (b.react > 0) { w.move(g, 0, 0, dt); g.stance = 1; if (p) turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 5); return; }
+  if ((post.role === 'leader' || post.role === 'radio') && !see) { // to the lee of the house, or to the set
+    const yd = w.map.yard, h = post.role === 'radio' ? post.route[0] : { x: yd.x + (p && p.x < yd.x ? 14 : -11), z: yd.z + (p && p.z > yd.z ? -14 : 9) }; g.aim = false; g.stance = w.go(g, h.x, h.z, 3.6, dt, 1.2) ? 1 : 0;
+    if (w.time - b.moodT > 150) { b.sure = 0; b.nerve = 0; mood(g, 'routine', w); } return;
+  }
+  g.aim = true;
+  if (see) {
+    const d = Math.hypot(see.x - g.x, see.z - g.z); turn(g, Math.atan2(see.x - g.x, see.z - g.z), dt, 8); w.move(g, 0, 0, dt); g.stance = d > 25 && w.time - g.shotT < 4 ? 1 : 0; shoot(w, g, see.chest(), d, 1, dt);
+  } else if (p) {
+    const d = Math.hypot(p.x - g.x, p.z - g.z);
+    if (since < 6 && d < 260) { turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 6); w.move(g, 0, 0, dt); if (g.id % 2) shoot(w, g, { x: p.x, y: w.space.y(p.x, p.z) + 0.6, z: p.z }, d, 2.4, dt); else g.stance = 1; }
+    else if (post.role === 'sentry' && (g.perch || g.id % 3 === 0)) { w.move(g, 0, 0, dt); g.stance = 1; turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.5 + g.id) * 0.5, dt, 3); }
+    else if (w.go(g, p.x + (g.id % 5 - 2) * 9, p.z + (g.id % 3 - 1) * 9, 3.4, dt, 8)) mood(g, 'search', w); else { g.stance = 0; if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5); }
+    if (since > 70) mood(g, 'search', w);
+  } else { w.move(g, 0, 0, dt); g.stance = 1; turn(g, b.look, dt, 2); b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.5; b.look = g.yaw + (w.rng.next() * 2 - 1) * 2; } if (w.time - b.moodT > 40) mood(g, 'search', w); }
+}
+function shoot(w: World, g: Man, at: { x: number; y: number; z: number }, d: number, wild: number, dt: number) {
+  const b = g.brain!; b.burstT -= dt; if (!g.mag) { w.reload(g); return; } if (g.reloadT || d > 420 || g.aimK < 0.8) return;
+  if (b.burst <= 0) { if (b.burstT > 0) return; b.burst = 1 + Math.floor(w.rng.next() * 4); }
+  if (g.cycleT) return; const e = g.eye(); if (w.space.sight(e.x, e.y, e.z, at.x, at.y + 0.2, at.z) < 0.05) return;
+  // how well he shoots: by the range, the light, and how lately he found his mark
+  const s = solveCache(g, d), err = (0.0055 + (w.setup.light === 'night' ? 0.0045 : 0)) * wild * (1 + 0.8 * Math.max(0, 1 - (w.time - b.moodT) / 6)), dx = at.x - e.x, dz = at.z - e.z;
+  w.fire(g, Math.atan2(dx, dz) + w.rng.gauss() * err, Math.atan2(at.y - e.y, d) + s + w.rng.gauss() * err * 0.7, null, true);
+  if (--b.burst <= 0) b.burstT = 0.9 + w.rng.next() * 1.8 + d / 200;
+}
+const drops = new Map<number, number>();
+function solveCache(g: Man, d: number) { const k = Math.round(d / 25); let v = drops.get(k); if (v === undefined) drops.set(k, v = solve(g.weapon, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: Math.max(10, k * 25) }, null).up); return v; }

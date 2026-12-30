@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khyber Rescue</title>
+<meta name="claude:search" content="A first-person sniper and spotter game set at night in a fictional mountain pass. The player switches between two men, finds the way with a compass and paper map, allows for bullet drop and wind, and deals with patrolling guards around an old fort. Dark 3D landscape with night vision; needs a mouse and keyboard. Also: milsim, stealth, tactical shooter.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="play" class="hidden">
+  <canvas id="hud"></canvas>
+  <section id="tasks"></section><section id="me"></section><section id="other"></section><div id="note"></div><div id="says" aria-live="polite"></div>
+</div>
+<div id="card" class="sheet hidden"><h2>Range card, .338</h2><table><thead><tr><th>Metres</th><th>Up, mils</th><th>4 m/s wind</th><th>Flight, s</th></tr></thead><tbody id="card-rows"></tbody></table><p>Sights set at 100 m. Wind square across the shot; take half for a wind at 30 degrees.</p></div>
+<div id="map" class="hidden"><canvas id="paper"></canvas><div class="mapbar"><p>Drag to draw a line and read its bearing and length. Right-click to mark a spot. Wheel to look closer, middle-drag to move.</p><button id="map-clear">Rub out</button><button id="map-close">Fold the map (M)</button></div></div>
+
+<div id="loading" class="cover"><p id="load-t">Loading</p></div>
+
+<main id="menu" class="hidden">
+  <div class="brief">
+    <h1>Khyber Rescue</h1>
+    <p>Two airmen are held in the Old Fort above the gorge. You are the sniper and the spotter sent ahead of the rescue. Confirm they are there, kill the band's commander and its radio operator, and get both of you out.</p>
+    <p class="needs">This needs a computer with a mouse and keyboard. It will not play on a phone.</p>
+    <h2>Way in</h2>
+    <div class="row"><button data-pick="drop" data-v="0">West</button><button data-pick="drop" data-v="1">East</button></div><p id="drop-t"></p>
+    <h2>Light</h2>
+    <div class="row"><button data-pick="light" data-v="night">Night</button><button data-pick="light" data-v="dawn">First light</button><button data-pick="light" data-v="day">Day</button></div>
+    <button id="go">Start</button>
+    <details><summary>Controls</summary><div class="keys" data-keys></div></details>
+    <p class="small">First stage of the game. The people, the band and the operation are invented; the ground is modelled on the hills round Ali Masjid.</p>
+  </div>
+</main>
+
+<div id="pause" class="cover hidden"><div class="sheet big"><h2>Paused</h2><div class="row"><button id="resume" class="main">Carry on</button><button id="restart">Start again</button><button id="quit">Leave</button></div>
+  <div class="sets"><label>Mouse speed <input id="sens" type="range" min="0.3" max="3" step="0.05"></label><label>Sound <input id="vol" type="range" min="0" max="1" step="0.05"></label><label>Picture <select id="quality"><option value="high">Best</option><option value="medium">Middling</option><option value="low">Fastest</option></select></label><label class="tick"><input id="invert" type="checkbox"> Mouse up looks down</label></div>
+  <div class="keys" data-keys></div></div></div>
+
+<div id="end" class="cover hidden"><div class="sheet big"><h2 id="end-h"></h2><p id="end-t"></p><dl id="end-s"></dl><div class="row"><button id="again" class="main">Go again</button><button id="to-menu">Back to the briefing</button></div></div></div>
+
+<script>
+{
+  const K = [['Move', 'W A S D', 'Shift runs'], ['Crouch, lie down', 'C, Z', 'Space gets up or climbs a low wall'], ['Aim', 'Right mouse', 'wheel zooms, Shift holds your breath'], ['Fire, reload', 'Left mouse, R', ''], ['Set the sights', 'Arrow keys', 'up and down for range, sides for wind, Backspace to zero'],
+    ['Ask for range and wind', 'F', 'as the spotter, F measures it yourself'], ['Spotting scope', 'B', 'spotter only; click to have the sniper fire'], ['Switch man', 'T', ''], ['Orders to the other man', '1 2 3 4', 'follow, hold, go where I look, free to fire'],
+    ['Map, compass', 'M, G', ''], ['Night vision', 'N', ''], ['Wind where you stand', 'K', ''], ['Range card', 'L', ''], ['Bandage', 'H', ''], ['Your orders', 'Tab', ''], ['Pause', 'Esc', '']];
+  for (const d of document.querySelectorAll('[data-keys]')) d.innerHTML = K.map(([a, b, c]) => `<p><b>${b}</b><span>${a}${c ? `<small>${c}</small>` : ''}</span></p>`).join('');
+}
+</script>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
