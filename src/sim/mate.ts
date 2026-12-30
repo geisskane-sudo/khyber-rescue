@@ -1,4 +1,4 @@
-// The man you are not: he keeps with you, holds where he is put, goes where he is sent, and shoots only when he is told
+// The men you are not: each keeps with the man he follows, holds where he is put, goes where he is sent, and shoots only when he is told
 // to, is let loose, or is being shot at.
 import { angleDiff } from '../core/math';
 import { solve } from './ballistics';
@@ -7,7 +7,7 @@ import type { World } from './world';
 
 const turn = (m: Man, yaw: number, dt: number, k = 5) => { m.yaw += angleDiff(m.yaw, yaw) * Math.min(1, dt * k); };
 export function mate(w: World, m: Man, dt: number) {
-  const you = w.me, o = m.order; m.aim = false;
+  const o = m.order; m.aim = false;
   if (m.bandageT) { w.move(m, 0, 0, dt); return; }
   if (m.bleed && w.time - m.hitT > 2) { w.bandage(m); return; }
   if (!m.mag && !m.reloadT) w.reload(m);
@@ -37,9 +37,12 @@ export function mate(w: World, m: Man, dt: number) {
   }
   m.pitch *= 1 - Math.min(1, dt * 2);
   if (o.kind === 'follow') {
-    const d = Math.hypot(you.x - m.x, you.z - m.z), far = you.speed > 0.3 ? 4 : 5.5, bx = you.x - Math.sin(you.yaw) * 3 - Math.cos(you.yaw) * 1.8, bz = you.z - Math.cos(you.yaw) * 3 + Math.sin(you.yaw) * 1.8;
-    if (d > far) { m.stance = d > 18 ? 0 : you.stance; if (d > 45) m.stance = 0; w.go(m, bx, bz, d > 14 ? 4.6 : m.stance === 2 ? 0.6 : m.stance === 1 ? 1.5 : Math.max(2.1, Math.min(4.6, you.speed + 0.3)), dt, 1.6); }
+    const you = o.lead ?? w.me; if (!you.alive || you === m) { w.order(m, 'hold'); return; }
+    // each has a place of his own behind the leader, by the way he last walked: turning your head does not move them
+    const i = w.squad.filter(q => q !== you && q.alive && q.order.kind === 'follow' && (q.order.lead ?? w.me) === you).indexOf(m), s = Math.sin(you.way), c = Math.cos(you.way), back = 3 + Math.floor(i / 2) * 3, side = i % 2 ? -2.2 : 2.2;
+    const d = Math.hypot(you.x - m.x, you.z - m.z), bx = you.x - s * back - c * side, bz = you.z - c * back + s * side; if (d > back + (you.speed > 0.3 ? 1 : 2.5)) m.closing = true;
+    if (m.closing) { m.stance = d > 18 ? 0 : you.stance; if (d > 45) m.stance = 0; w.go(m, bx, bz, d > 14 ? 4.6 : m.stance === 2 ? 0.6 : m.stance === 1 ? 1.5 : Math.max(2.1, Math.min(4.6, you.speed + 0.3)), dt, 1.2) && (m.closing = false); }
     else { m.stance = you.stance; m.path = []; w.move(m, 0, 0, dt); if (you.speed < 0.3) turn(m, you.yaw, dt, 1.5); }
-  } else if (o.kind === 'move') { m.stance = m.stance === 2 ? 1 : m.stance; if (w.go(m, o.x, o.z, m.stance ? 1.5 : 2.4, dt, 0.9)) { m.order = { ...o, kind: 'hold' }; w.say(m.role === 'sniper' ? 'Sniper' : 'Spotter', 'In position.'); m.stance = 2; } }
+  } else if (o.kind === 'move') { m.stance = m.stance === 2 ? 1 : m.stance; if (w.go(m, o.x, o.z, m.stance ? 1.5 : 2.4, dt, 0.9)) { m.order = { ...o, kind: 'hold' }; w.say(m.title, 'In position.'); m.stance = 2; } }
   else w.move(m, 0, 0, dt);
 }

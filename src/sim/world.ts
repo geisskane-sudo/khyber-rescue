@@ -26,7 +26,7 @@ export class World {
   squad: Man[]; guards: Man[] = []; airmen: Man[]; who = 0; bullets: Bullet[] = []; events: GameEvent[] = []; says: Say[] = [];
   input: Input = { f: 0, r: 0, run: false, yaw: 0, pitch: 0, aim: false, fire: false, steady: false };
   /** swing of the sights, rad */ sway = { x: 0, y: 0 };
-  call: Call | null = null; private pending: { t: number; call: Call; text: string } | null = null;
+  call: Call | null = null; private pending: { t: number; call: Call | null; text: string } | null = null;
   /** the spotter's own reading of the wind across the line of fire, m/s, + = blowing left to right */ windCall = 0; request: { call: Call; t: number } | null = null;
   alarmT = -1; radioT = -1; reinforced = false; tasks: Task[]; result: { won: boolean; text: string } | null = null;
   stats = { shots: 0, hits: 0, longest: 0, down: 0 }; private held = false; private confirmT = 0; optic: { from: P3; yaw: number; pitch: number; mag: number } | null = null;
@@ -38,8 +38,8 @@ export class World {
     this.drop = this.map.drops[setup.drop % this.map.drops.length];
     // you were set down somewhere near the place marked, not on it
     const off = () => (this.rng.next() - 0.5) * 50, st = this.pf.nearestPassable(this.drop.at.x + off(), this.drop.at.z + off(), 'foot');
-    this.squad = [new Man('sniper', 'Reyes', st.x, st.z, 'rifle'), new Man('spotter', 'Hale', st.x + 2.5, st.z + 2, 'carbine')];
-    for (const m of this.squad) { m.yaw = this.rng.next() * 6.28; m.order = { kind: 'follow', x: m.x, z: m.z, run: false }; m.stance = 1; m.low = 1; }
+    this.squad = [new Man('sniper', 'Reyes', st.x, st.z, 'rifle'), new Man('spotter', 'Hale', st.x + 2.5, st.z + 2, 'carbine'), new Man('rifleman', 'Marsh', st.x - 2.5, st.z + 2, 'carbine')];
+    for (const m of this.squad) { m.yaw = this.rng.next() * 6.28; m.order = { kind: m === this.me ? 'hold' : 'follow', x: m.x, z: m.z, run: false, lead: this.me }; m.way = m.yaw; m.stance = 1; m.low = 1; }
     this.input.yaw = this.squad[0].yaw;
     for (const p of this.map.posts) {
       const k = p.role === 'patrol' ? Math.floor(this.rng.next() * p.route.length) : 0, a = p.route[k], m = new Man('guard', p.name, a.x, a.z, 'ak', p);
@@ -52,15 +52,24 @@ export class World {
     this.tasks = [
       { id: 'confirm', text: 'Get eyes on the Old Fort and confirm the airmen are there', done: false },
       { id: 'leader', text: 'Kill the band\'s commander', done: false }, { id: 'radio', text: 'Kill the radio operator', done: false },
-      { id: 'out', text: `Bring both men out to ${this.drop.rvName}`, done: false }];
+      { id: 'out', text: `Bring all ${['no', 'one', 'two', 'three', 'four', 'five', 'six'][this.squad.length]} men out to ${this.drop.rvName}`, done: false }];
   }
   get me() { return this.squad[this.who]; }
-  get other() { return this.squad[1 - this.who]; }
+  /** the first of the squad with this work, living if there is one */
+  man(role: Man['role']) { return this.squad.find(m => m.role === role && m.alive) ?? this.squad.find(m => m.role === role); }
+  /** the men you are not */
+  get others() { return this.squad.filter(m => m !== this.me); }
+  /** who your orders go to: one man, or null for everyone */ to: Man | null = null;
+  get ordered() { const l = this.others.filter(m => m.alive); return this.to && l.includes(this.to) ? [this.to] : l; }
+  /** give your orders to this man, or to everyone if he has them already */
+  pick(m: Man) { if (m.alive && m !== this.me) this.to = this.to === m ? null : m; }
+  /** everyone, then each living man in turn */
+  nextTo() { const l = this.others.filter(m => m.alive), i = this.to ? l.indexOf(this.to) : -1; this.to = l.length > 1 ? l[i + 1] ?? null : null; }
   *all() { yield* this.squad; yield* this.guards; yield* this.airmen; }
   windAt(p: P3) { return this.wind.at(p.x, p.z, p.y - this.space.y(p.x, p.z), this.time); }
   emit(e: GameEvent) { if (this.events.length < 200) this.events.push(e); }
   say(who: string, text: string, kind: Say['kind'] = 'radio') { this.says.push({ who, text, t: this.time, kind }); if (this.says.length > 40) this.says.shift(); }
-  /** does either man see this, well enough to speak of it? */
+  /** does this man see this, well enough to speak of it? */
   sees(m: Man, p: P3) { const e = m.eye(); return this.space.sight(e.x, e.y, e.z, p.x, p.y, p.z); }
 
   step() {
@@ -70,12 +79,12 @@ export class World {
     for (const g of this.guards) if (g.alive) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
     this.flight(dt); this.mission(dt);
-    if (this.pending && this.time >= this.pending.t) { const p = this.pending; this.pending = null; this.call = { ...p.call, t: this.time }; this.say('Spotter', p.text); }
+    if (this.pending && this.time >= this.pending.t) { const p = this.pending; this.pending = null; if (p.call) this.call = { ...p.call, t: this.time }; this.say('Spotter', p.text); }
   }
 
   // ---- the man you are ----
   private steer(dt: number) {
-    const m = this.me, q = this.input; if (!m.alive) { if (this.other.alive) this.swap(); return; }
+    const m = this.me, q = this.input; if (!m.alive) { this.swap(); return; }
     m.yaw = q.yaw; m.pitch = q.pitch; m.aim = q.aim && !m.reloadT && !m.vault && !m.bandageT;
     const l = Math.hypot(q.f, q.r), run = q.run && q.f > 0 && !m.aim && m.wind > 3 && m.stance < 2;
     if (run && l && m.stance === 1) m.stance = 0;
@@ -117,15 +126,22 @@ export class World {
   setStance(m: Man, s: Stance) { if (!m.vault) m.stance = s; }
   bandage(m: Man) { if (m.bandages > 0 && !m.bandageT && (m.bleed > 0 || m.hp < 70)) { m.bandageT = 4; } }
   swap() {
-    if (!this.other.alive) return; const o = this.me; o.aim = false; this.who = 1 - this.who; const m = this.me;
-    if (o.order.kind === 'follow') o.order = { kind: 'hold', x: o.x, z: o.z, run: false };
-    m.path = []; m.free = false; this.input.yaw = m.yaw; this.input.pitch = m.pitch; this.input.aim = false; this.request = null;
+    const n = this.squad.length, o = this.me; let k = 1; while (k < n && !this.squad[(this.who + k) % n].alive) k++; if (k === n) return;
+    o.aim = false; this.who = (this.who + k) % n; const m = this.me; this.order(o, 'hold'); if (this.to === m || !this.to?.alive) this.to = null;
+    m.path = []; m.closing = false; m.free = false; this.input.yaw = m.yaw; this.input.pitch = m.pitch; this.input.aim = false; this.request = null;
   }
   command(kind: 'follow' | 'hold' | 'move', p?: P) {
-    const m = this.other; if (!m.alive) return; const a = p ?? { x: m.x, z: m.z };
-    m.order = { kind, x: a.x, z: a.z, run: false }; m.path = []; m.pathT = 0; this.request = null;
-    this.say(m.role === 'sniper' ? 'Sniper' : 'Spotter', kind === 'follow' ? 'On you.' : kind === 'hold' ? 'Holding here.' : 'Moving.');
+    const l = this.ordered; if (!l.length) return;
+    // several men sent to one spot stand side by side across your line to it
+    const u = p ? Math.atan2(p.x - this.me.x, p.z - this.me.z) : 0;
+    l.forEach((m, i) => { const k = (i - (l.length - 1) / 2) * 4; this.order(m, kind, p && (k ? this.pf.nearestPassable(p.x + Math.cos(u) * k, p.z - Math.sin(u) * k, 'foot') : p)); });
+    this.say(l.length > 1 ? 'Squad' : l[0].title, kind === 'follow' ? 'On you.' : kind === 'hold' ? 'Holding here.' : 'Moving.');
   }
+  order(m: Man, kind: 'follow' | 'hold' | 'move', p?: P) {
+    m.order = { kind, x: p?.x ?? m.x, z: p?.z ?? m.z, run: false, lead: this.me }; m.path = []; m.pathT = 0; m.closing = false; if (m.role === 'sniper') this.request = null;
+  }
+  /** free to fire, or not; a squad of mixed minds is all let loose first */
+  loose() { const l = this.ordered; if (!l.length) return; const on = !l.every(m => m.free); for (const m of l) m.free = on; this.say(l.length > 1 ? 'Squad' : l[0].title, on ? 'Weapons free.' : 'Holding fire.'); }
   /** over a low wall */
   hop(m: Man) {
     if (m.vault || m.stance === 2) return; const s = Math.sin(m.yaw), c = Math.cos(m.yaw);
@@ -143,7 +159,7 @@ export class World {
     const y0 = this.space.y(m.x, m.z), ok = (x: number, z: number) => { if (!t.inBounds(x, z, 4)) return false; const d = Math.hypot(x - m.x, z - m.z) || 1, a = (this.space.y(m.x + (x - m.x) / d * 0.8, m.z + (z - m.z) / d * 0.8) - y0) / 0.8; return a < 1.25 && a > -2.2; };
     const ox = m.x, oz = m.z, nx = m.x + m.vx * dt, nz = m.z + m.vz * dt;
     if (ok(nx, nz)) { m.x = nx; m.z = nz; } else if (ok(nx, m.z)) m.x = nx; else if (ok(m.x, nz)) m.z = nz;
-    this.space.push(m, 0.32); m.speed = Math.hypot(m.x - ox, m.z - oz) / dt; m.phase += m.speed * dt / (m.speed > 3 ? 1.25 : 0.72) * Math.PI;
+    this.space.push(m, 0.32); m.speed = Math.hypot(m.x - ox, m.z - oz) / dt; if (m.speed > 0.4) m.way = Math.atan2(m.x - ox, m.z - oz); m.phase += m.speed * dt / (m.speed > 3 ? 1.25 : 0.72) * Math.PI;
     const q = Math.floor(m.phase / Math.PI); if (q !== m.steps) { m.steps = q; if (m.low < 1.6) this.emit({ type: 'step', x: m.x, y: m.y, z: m.z, mine: m === this.me, k: m.speed }); if (m.squad) hear(this, m.x, m.z, m.speed > 3 ? 38 : m.low > 1.5 ? 3 : m.low > 0.5 ? 6 : 14, 0, m.speed > 3 ? 4 : 2); }
   }
   /** walk a route to (x, z); true when there */
@@ -214,7 +230,7 @@ export class World {
   }
   /** the spotter calls the fall of shot */
   private splash(b: Bullet) {
-    const s = this.squad[1], hit = b.aimAt?.man && !b.aimAt.man.alive; if (!s.alive || !b.aimAt || !b.best) return;
+    const s = this.man('spotter'), hit = b.aimAt?.man && !b.aimAt.man.alive; if (!s?.alive || !b.aimAt || !b.best) return;
     if (this.sees(s, b.aimAt.p) < 0.1) return;
     if (hit || b.best.d < 0.2) { this.later(hit ? 'Hit. He\'s down.' : 'Hit.'); return; }
     const m = (v: number) => Math.abs(v / b.best!.range * 1000), u = m(b.best.up), r = m(b.best.right), w: string[] = [];
@@ -226,7 +242,7 @@ export class World {
     const v = Math.hypot(b.vx, b.vy, b.vz) / b.w.mv, dmg = b.w.damage * (0.55 + 0.45 * v) * (part === 'head' ? 4 : part === 'legs' ? 0.65 : m.squad ? 0.8 : 1.1);
     const again = this.time - m.hitT < 5; m.hp -= dmg; m.hitT = this.time; m.fallYaw = Math.atan2(b.vx, b.vz); this.emit({ type: 'hurt', x: m.x, y: m.y + 1, z: m.z, mine: m === this.me });
     if (b.by.squad && m.role === 'guard') { this.stats.hits++; this.stats.longest = Math.max(this.stats.longest, Math.hypot(m.x - b.ox, m.z - b.oz)); }
-    if (m.hp <= 0) this.kill(m, m.fallYaw); else { m.bleed += m.squad ? 0.9 : 2; if (m.role === 'guard') { m.suppressed = 1.5; m.brain!.track = 0; raise(this, m, b.by, 40); } else if (m !== this.me && !again) this.say(m.role === 'sniper' ? 'Sniper' : 'Spotter', 'I\'m hit!'); }
+    if (m.hp <= 0) this.kill(m, m.fallYaw); else { m.bleed += m.squad ? 0.9 : 2; if (m.role === 'guard') { m.suppressed = 1.5; m.brain!.track = 0; raise(this, m, b.by, 40); } else if (m !== this.me && !again) this.say(m.title, 'I\'m hit!'); }
   }
   kill(m: Man, yaw: number) {
     if (!m.alive) return; m.alive = false; m.deadT = 0; m.fallYaw = yaw; m.hp = 0; m.aim = false;
@@ -237,39 +253,40 @@ export class World {
   }
 
   // ---- the spotter's work ----
-  /** F: as the sniper, ask your spotter for the range and the wind; as the spotter, lase it yourself */
+  /** F: ask your spotter for the range (and, as the sniper, the wind); as the spotter, lase it yourself */
   ask() {
-    const m = this.me, a = this.sights(m), e = m.eye(), sp = this.squad[1], g = this.under(m, a, 0.008);
+    const m = this.me, a = this.sights(m), e = m.eye(), sp = this.man('spotter'), sn = this.man('sniper'), g = this.under(m, a, 0.008);
     let p: P3; if (g) p = g.chest(); else { const d = aimDir(a.yaw, a.pitch), h = this.space.ray(e.x, e.y, e.z, e.x + d[0] * 1700, e.y + d[1] * 1700, e.z + d[2] * 1700); if (!h) { this.say('', 'Nothing there to range on.', 'info'); return; } p = { x: h.x, y: h.y + 0.05, z: h.z }; }
-    if (!sp.alive) { this.say('', 'Your spotter is dead. Judge it by the reticle: a standing man is about 1.7 m tall.', 'info'); return; }
-    if (m.role === 'sniper') {
+    if (!sp?.alive) { this.say('', 'Your spotter is dead. Judge it by the reticle: a standing man is about 1.7 m tall.', 'info'); return; }
+    if (m !== sp) {
       if (Math.hypot(sp.x - m.x, sp.z - m.z) > 20) { this.say('', 'Your spotter is too far away to work with you.', 'info'); return; }
       if (this.sees(sp, { ...p, y: p.y + 0.3 }) < 0.08) { this.say('Spotter', 'I can\'t see that from here.'); return; }
     }
-    const from = m.role === 'sniper' ? e : this.squad[0].alive ? this.squad[0].eye() : e, D = Math.hypot(p.x - from.x, p.z - from.z);
+    const from = m === sp && sn?.alive ? sn.eye() : e, gun = (sn ?? m).weapon, D = Math.hypot(p.x - from.x, p.z - from.z);
     const here = this.windAt(sp.eye()), there = this.windAt(p), err = 1 + this.rng.gauss() * 0.14, u = { x: (p.x - from.x) / D, z: (p.z - from.z) / D };
     if (m.role === 'spotter') this.windCall = Math.round((-here.x * u.z + here.z * u.x) * 2) / 2;
-    const est = { x: (here.x * 0.55 + there.x * 0.45) * err, z: (here.z * 0.55 + there.z * 0.45) * err }, s = solve(this.squad[0].weapon, from, p, () => m.role === 'spotter' ? this.across(from, p, this.windCall) : est);
-    const call: Call = { range: Math.hypot(D, p.y - from.y), up: (s.up - zero(this.squad[0].weapon)) * 1000, wind: s.right * 1000, man: g, p, t: this.time };
+    const est = { x: (here.x * 0.55 + there.x * 0.45) * err, z: (here.z * 0.55 + there.z * 0.45) * err }, s = solve(gun, from, p, () => m.role === 'spotter' ? this.across(from, p, this.windCall) : est);
+    const call: Call = { range: Math.hypot(D, p.y - from.y), up: (s.up - zero(gun)) * 1000, wind: s.right * 1000, man: g, p, t: this.time };
     if (m.role === 'spotter') { this.call = call; this.emit({ type: 'click', x: m.x, y: m.y, z: m.z, mine: true }); return; }
+    if (m.role !== 'sniper') { this.pending = { t: this.time + 1.7, call: null, text: `${Math.round(call.range)} metres.` }; return; } // the marks in a carbine's sight are by range
     const W = Math.abs(call.wind), text = `${Math.round(call.range)} metres. Up ${call.up.toFixed(1)}. ${W < 0.1 ? 'No wind to speak of.' : `Wind from the ${call.wind < 0 ? 'left, hold left' : 'right, hold right'} ${W.toFixed(1)}.`}`;
     this.pending = { t: this.time + 1.7, call, text };
   }
   private across(from: P3, p: P3, v: number) { const D = Math.hypot(p.x - from.x, p.z - from.z) || 1; return { x: -(p.z - from.z) / D * v, z: (p.x - from.x) / D * v }; }
   /** the spotter corrects his reading of the wind, and the solution with it */
   adjust(d: number) {
-    this.windCall = clamp(this.windCall + d, -15, 15); const c = this.call, s0 = this.squad[0]; if (!c || !s0.alive) return;
+    this.windCall = clamp(this.windCall + d, -15, 15); const c = this.call, s0 = this.man('sniper'); if (!c || !s0?.alive) return;
     const e = s0.eye(), s = solve(s0.weapon, e, c.p, () => this.across(e, c.p, this.windCall)); c.wind = s.right * 1000; c.up = (s.up - zero(s0.weapon)) * 1000; c.t = this.time;
   }
   /** as the spotter: tell the sniper to fire on the last target you ranged */
   send() {
-    const s = this.squad[0]; if (!s.alive) { this.say('', 'Your sniper is dead.', 'info'); return; }
+    const s = this.man('sniper'); if (!s?.alive) { this.say('', 'Your sniper is dead.', 'info'); return; }
     if (!this.call || this.time - this.call.t > 60) { this.say('Sniper', 'Give me a target first.'); return; }
     if (Math.hypot(s.x - this.me.x, s.z - this.me.z) > 20) { this.say('', 'Your sniper is too far away to work with you.', 'info'); return; }
     if (this.request) return; if (!s.mag) { this.reload(s); this.say('Sniper', 'Reloading.'); return; }
     const p = this.call.man?.alive ? this.call.man.chest() : this.call.p; if (this.sees(s, { ...p, y: p.y + 0.2 }) < 0.08) { this.say('Sniper', 'No line to him from here.'); return; }
     this.say('Sniper', 'Sending.'); this.request = { call: this.call, t: this.time + 1.6 + this.rng.next() * 1.2 };
-    if (s.order.kind === 'follow') s.order = { kind: 'hold', x: s.x, z: s.z, run: false };
+    if (s.order.kind === 'follow') s.order = { ...s.order, kind: 'hold', x: s.x, z: s.z };
   }
 
   // ---- the mission ----
@@ -277,10 +294,10 @@ export class World {
   alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); this.say('', 'The alarm is up in the fort.', 'info'); }
   private mission(dt: number) {
     const T = (id: Task['id']) => this.tasks.find(t => t.id === id)!, leader = this.guards[0], radio = this.guards[1];
-    // eyes on the airmen: a magnified look held on them for two seconds by either man
+    // eyes on the airmen: a magnified look held on them for two seconds by whichever man you are
     const o = this.optic; if (!T('confirm').done && o && o.mag >= 4) {
       const ok = this.airmen.some(a => { const c = a.chest(), dx = c.x - o.from.x, dz = c.z - o.from.z, d = Math.hypot(dx, dz); return Math.hypot(angleDiff(o.yaw, Math.atan2(dx, dz)), Math.atan2(c.y - o.from.y, d) - o.pitch) < Math.min(0.03, 0.35 / o.mag) && this.space.sight(o.from.x, o.from.y, o.from.z, c.x, c.y + 0.2, c.z) > 0.2; });
-      this.confirmT = ok ? this.confirmT + dt : 0; if (this.confirmT > 2) { T('confirm').done = true; this.say(this.me.role === 'sniper' ? 'Sniper' : 'Spotter', 'Eyes on both airmen, sitting against the house wall. They\'re alive.'); }
+      this.confirmT = ok ? this.confirmT + dt : 0; if (this.confirmT > 2) { T('confirm').done = true; this.say(this.me.title, 'Eyes on both airmen, sitting against the house wall. They\'re alive.'); }
     }
     if (!leader.alive && !T('leader').done) { T('leader').done = true; this.say('', 'The commander is dead.', 'info'); }
     if (!radio.alive && !T('radio').done) { T('radio').done = true; this.say('', this.alarmT >= 0 && !this.reinforced ? 'The radio operator is dead before he could raise help.' : 'The radio operator is dead.', 'info'); }
@@ -289,9 +306,9 @@ export class World {
       this.reinforced = true; this.say('', 'Headlights in the gorge: the radio has brought more men.', 'info'); const q = this.map.reinforce, last = this.guards.find(g => g.brain!.last)?.brain!.last ?? this.map.yard;
       for (let i = 0; i < 6; i++) { const p = this.pf.nearestPassable(q.x + (i % 3) * 3, q.z + Math.floor(i / 3) * 3, 'foot'), m = new Man('guard', 'Reinforcement', p.x, p.z, 'ak', { name: 'Reinforcement', role: 'patrol', route: [this.map.yard, p], wait: [10, 20] }); m.brain = new Brain(); m.brain.mood = 'search'; m.brain.last = { ...last }; m.brain.lastT = this.time; m.y = this.space.walkY(m.x, m.z); this.guards.push(m); }
     }
-    if (!this.squad.some(m => m.alive)) { this.end(false, 'Both men are dead. The airmen will have to wait for somebody else.'); return; }
+    if (!this.squad.some(m => m.alive)) { this.end(false, 'All your men are dead. The airmen will have to wait for somebody else.'); return; }
     const main = T('confirm').done && T('leader').done && T('radio').done, alive = this.squad.filter(m => m.alive);
-    if (main && alive.every(m => Math.hypot(m.x - this.drop.rv.x, m.z - this.drop.rv.z) < 35)) { T('out').done = alive.length === 2; this.end(true, alive.length === 2 ? 'The band has lost its commander and its radio, the airmen are found, and both men are out. The way is clear for the rescue.' : 'The way is clear for the rescue, but only one of you came back.'); }
+    if (main && alive.every(m => Math.hypot(m.x - this.drop.rv.x, m.z - this.drop.rv.z) < 35)) { const all = alive.length === this.squad.length; T('out').done = all; this.end(true, all ? 'The band has lost its commander and its radio, the airmen are found, and all your men are out. The way is clear for the rescue.' : 'The way is clear for the rescue, but not all of your men came back.'); }
   }
   end(won: boolean, text: string) { if (!this.result) this.result = { won, text }; }
 }

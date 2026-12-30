@@ -1,6 +1,6 @@
 // What is drawn over the picture: the sights, the compass in the hand, and a few lines of text. No arrows and no markers.
 import type { World } from '../sim/world';
-import { STANCES } from '../sim/man';
+import { STANCES, type Man } from '../sim/man';
 import type { Eye } from '../render/eye';
 import { bearing, three } from './bearing';
 import { clamp, angleDiff } from '../core/math';
@@ -20,16 +20,19 @@ export class Hud {
     if (o.scoped) this.sights(g, W, H, r, w, eye, o);
     if (!(o.scoped && document.documentElement.classList.contains('touch'))) this.drawCompass(g, W, H, r, w, dt); // (a small screen has no room for both)
     // text
-    const hp = !me.alive ? 'Dead' : me.bleed ? `<b class="bad">${document.documentElement.classList.contains('touch') ? 'Bleeding' : 'Bleeding: press H'}</b>` : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? 'Hurt' : 'Unhurt', job = me.role === 'sniper' ? 'Sniper' : 'Spotter';
-    this.set('me', `<h2>${me.name} <span>${job}</span></h2><p>${me.reloadT ? 'Reloading' : me.bandageT ? 'Bandaging' : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? '' : 's'}`}</p><p>${STANCES[me.stance]} · ${hp}</p>`);
-    const m = w.other, d = Math.round(Math.hypot(m.x - me.x, m.z - me.z)); this.set('other', m.alive ? `<h2>${m.name} <span>${m.role === 'sniper' ? 'Sniper' : 'Spotter'}</span></h2><p>${m.order.kind === 'follow' ? 'With you' : m.order.kind === 'move' ? 'Moving' : 'Holding'}, ${d < 6 ? 'beside you' : `about ${Math.round(d / 5) * 5} m off`}</p><p>${m.free ? 'Weapons free' : 'Holding fire'}${m.bleed || m.hp < 60 ? ' · <b class="bad">hurt</b>' : ''}</p>` : `<h2>${m.name}</h2><p class="bad">Dead</p>`);
+    const hp = !me.alive ? 'Dead' : me.bleed ? `<b class="bad">${document.documentElement.classList.contains('touch') ? 'Bleeding' : 'Bleeding: press H'}</b>` : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? 'Hurt' : 'Unhurt';
+    this.set('me', `<h2>${me.name} <span>${me.title}</span></h2><p>${me.reloadT ? 'Reloading' : me.bandageT ? 'Bandaging' : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? '' : 's'}`}</p><p>${STANCES[me.stance]} · ${hp}</p>`);
+    const kin = w.ordered, all = kin.length === w.others.filter(m => m.alive).length, line1 = (m: Man) => {
+      const d = Math.hypot(m.x - me.x, m.z - me.z), far = d < 8 ? '' : `, ${Math.round(d / 5) * 5} m off`, lead = m.order.lead;
+      return !m.alive ? '<b class="bad">dead</b>' : `${m.order.kind === 'follow' ? lead && lead !== me ? `with ${lead.name}` : 'with you' : m.order.kind === 'move' ? 'moving' : 'holding'}${far}${m.free ? ', free to fire' : ''}${m.bleed || m.hp < 60 ? ', <b class="bad">hurt</b>' : ''}`; };
+    this.set('other', `<h2><span>${!kin.length ? 'You are alone' : `Orders to ${all ? kin.length > 1 ? 'everyone' : kin[0].name : kin[0].name}`}</span></h2>${w.squad.map((m, i) => m === me ? '' : `<p data-man="${i}" class="${kin.includes(m) ? '' : 'dim'}"><b>${m.name}</b> ${m.title}: ${line1(m)}</p>`).join('')}${kin.length && !document.documentElement.classList.contains('touch') ? '<p class="keys-l">1 follow me, 2 hold, 3 go where I look, 4 free to fire, Q choose who</p>' : ''}`);
     this.taskT -= dt; $('tasks').classList.toggle('off', this.taskT <= 0); this.set('tasks', `<h2>Orders</h2>${w.tasks.map(t => `<p class="${t.done ? 'done' : ''}">${t.text}</p>`).join('')}`);
     this.windT -= dt; const call = w.call && w.time - w.call.t < 60 ? w.call : null; let line = this.windT > 0 ? this.windText : '';
     if (call && me.role === 'sniper' && !(o.scoped && document.documentElement.classList.contains('touch'))) line += `${line ? '<br>' : ''}Last call: ${Math.round(call.range)} m, up ${call.up.toFixed(1)}, ${Math.abs(call.wind) < 0.05 ? 'no wind' : `${Math.abs(call.wind).toFixed(1)} ${call.wind < 0 ? 'left' : 'right'}`}`; this.set('note', line);
     if (w.says.length && (w.says[w.says.length - 1] as { t: number }).t !== this.said) { const from = this.said; for (const s of w.says) if (s.t > from) { const p = document.createElement('p'); if (s.who) { const b = document.createElement('b'); b.textContent = s.who + ': '; p.append(b); } p.append(s.text); p.className = s.kind; $('says').append(p); setTimeout(() => p.classList.add('off'), 5200); setTimeout(() => p.remove(), 6000); } this.said = w.says[w.says.length - 1].t; while ($('says').children.length > 4) $('says').firstElementChild!.remove(); }
   }
   private sights(g: CanvasRenderingContext2D, W: number, H: number, r: number, w: World, eye: Eye, o: { mag: number; glass: boolean; nv: boolean }) {
-    const me = w.me, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.475, mil = H / 2 / Math.tan(eye.fov / 2) * 0.001, small = me.role === 'spotter' && !o.glass, Q = small ? R * 0.92 : R;
+    const me = w.me, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.475, mil = H / 2 / Math.tan(eye.fov / 2) * 0.001, small = me.role !== 'sniper' && !o.glass, Q = small ? R * 0.92 : R;
     g.fillStyle = '#020303'; g.beginPath(); g.rect(0, 0, W, H); g.arc(cx, cy, Q, 0, Math.PI * 2, true); g.fill('evenodd'); const sh = g.createRadialGradient(cx, cy, Q * 0.86, cx, cy, Q * 1.004); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.95)'); g.fillStyle = sh; g.beginPath(); g.arc(cx, cy, Q * 1.004, 0, 7); g.fill();
     g.save(); g.beginPath(); g.arc(cx, cy, Q, 0, 7); g.clip(); const dark = o.nv ? 'rgba(0,16,8,.92)' : w.setup.light === 'night' ? 'rgba(0,0,0,.95)' : 'rgba(12,12,12,.9)', lit = o.nv ? '#eafff0' : '#ff3b28'; g.strokeStyle = dark; g.fillStyle = dark;
     if (small) { // a bright dot, with marks below it for 300, 400 and 500 m

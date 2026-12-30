@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Khyber Rescue</title>
-<meta name="claude:search" content="A first-person sniper and spotter game set at night in a fictional mountain pass. The player switches between two men, finds the way with a compass and paper map, allows for bullet drop and wind, and deals with patrolling guards around an old fort. Dark 3D landscape with night vision; plays with mouse and keyboard or with touch controls on a phone. Also: milsim, stealth, tactical shooter.">
+<meta name="claude:search" content="A first-person sniper and spotter game set at night in a fictional mountain pass. The player switches between three men, finds the way with a compass and paper map, allows for bullet drop and wind, and deals with patrolling guards around an old fort. Dark 3D landscape with night vision; plays with mouse and keyboard or with touch controls on a phone. Also: milsim, stealth, tactical shooter.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="./styles.css">
 </head>
@@ -16,7 +16,7 @@
 </div>
 <div id="touch" class="hidden">
   <div id="stick" class="hidden"><i></i></div>
-  <div class="t-top"><button data-k="KeyP">Pause</button><button data-k="KeyM">Map</button><button data-k="KeyG" data-on="compass">Compass</button><button data-k="KeyN" data-on="nv">Night</button></div>
+  <div class="t-top"><button data-k="KeyP">Pause</button><button data-k="KeyM">Map</button><button data-k="KeyG" data-on="compass">Compass</button><button data-k="KeyN" data-on="nv">Night</button><button data-k="Digit1">Follow me</button></div>
   <div id="dial" class="hidden">
     <p id="dial-t"></p>
     <div class="d-row sn"><button data-hold="ArrowDown" aria-label="Lower the elevation">−</button><span id="d-up"></span><button data-hold="ArrowUp" aria-label="Raise the elevation">+</button></div>
@@ -29,7 +29,7 @@
     <button data-k="Stance" id="t-stance">Crouch</button><button data-k="KeyF" class="mid">Range</button><button data-k="Aim" data-on="aim" class="mid">Aim</button><button id="t-fire">Fire</button>
   </div>
   <button data-k="KeyH" id="t-bandage" class="hidden">Bandage</button>
-  <div id="more" class="hidden"><button data-k="Digit1">Follow me</button><button data-k="Digit2">Hold there</button><button data-k="Digit3">Go where I look</button><button data-k="Digit4">Free to fire</button><button data-k="Space">Climb over</button><button data-k="KeyK">Wind here</button><button data-k="KeyL">Range card</button><button data-k="Tab">My orders</button></div>
+  <div id="more" class="hidden"><button data-k="KeyQ" id="t-who">Orders to all</button><button data-k="Digit2">Hold there</button><button data-k="Digit3">Go where I look</button><button data-k="Digit4">Free to fire</button><button data-k="Space">Climb over</button><button data-k="KeyK">Wind here</button><button data-k="KeyL">Range card</button><button data-k="Tab">My orders</button></div>
 </div>
 <div id="card" class="sheet hidden"><h2>Range card, .338</h2><table><thead><tr><th>Metres</th><th>Up, mils</th><th>4 m/s wind</th><th>Flight, s</th></tr></thead><tbody id="card-rows"></tbody></table><p>Sights set at 100 m. Wind square across the shot; take half for a wind at 30 degrees.</p></div>
 <div id="map" class="hidden"><canvas id="paper"></canvas><div class="mapbar"><p class="k-only">Drag to draw a line and read its bearing and length. Right-click to mark a spot. Wheel to look closer, middle-drag to move.</p><p class="t-only">Drag draws a line. Tap marks a spot. Two fingers zoom and move.</p><button id="map-clear">Rub out</button><button id="map-close">Fold the map</button></div></div>
@@ -39,7 +39,7 @@
 <main id="menu" class="hidden">
   <div class="brief">
     <h1>Khyber Rescue</h1>
-    <p>Two airmen are held in the Old Fort above the gorge. You are the sniper and the spotter sent ahead of the rescue. Confirm they are there, kill the band's commander and its radio operator, and get both of you out.</p>
+    <p>Two airmen are held in the Old Fort above the gorge. You are the sniper, the spotter and the rifleman sent ahead of the rescue. Confirm they are there, kill the band's commander and its radio operator, and get all three men out.</p>
     <p class="needs">On a phone, hold it sideways. The left thumb walks, the right thumb looks.</p>
     <h2>Way in</h2>
     <div class="row"><button data-pick="drop" data-v="0">West</button><button data-pick="drop" data-v="1">East</button></div><p id="drop-t"></p>
@@ -60,9 +60,9 @@
 <script>
 {
   const K = [['Move', 'W A S D', 'Shift runs'], ['Crouch, lie down', 'C, Z', 'Space gets up or climbs a low wall'], ['Aim', 'Right mouse', 'wheel zooms, Shift holds your breath'], ['Fire, reload', 'Left mouse, R', ''], ['Set the sights', 'Arrow keys', 'up and down for range, sides for wind, Backspace to zero'],
-    ['Ask for range and wind', 'F', 'as the spotter, F measures it yourself'], ['Spotting scope', 'B', 'spotter only; click to have the sniper fire'], ['Switch man', 'T', ''], ['Orders to the other man', '1 2 3 4', 'follow, hold, go where I look, free to fire'],
+    ['Ask for range and wind', 'F', 'as the spotter, F measures it yourself'], ['Spotting scope', 'B', 'spotter only; click to have the sniper fire'], ['Switch man', 'T', ''], ['Have your men follow you', '1', ''], ['Other orders', '2 3 4', 'hold, go where I look, free to fire'], ['Who the orders go to', 'Q', 'everyone, or one man'],
     ['Map, compass', 'M, G', ''], ['Night vision', 'N', ''], ['Wind where you stand', 'K', ''], ['Set the sights to the last call', 'V', ''], ['Range card', 'L', ''], ['Bandage', 'H', ''], ['Your orders', 'Tab', ''], ['Pause', 'Esc', '']];
-  const P = [['Walk', 'Left thumb', 'push right out to run'], ['Look', 'Right thumb', 'drag anywhere on that side'], ['Aim', 'Aim', 'then pinch, or − and +, to zoom'], ['Range and wind', 'Range', 'your spotter calls it; Set to call puts it on the sights'], ['Hold your breath', 'Steady', 'hold it down, then press Fire'], ['Spotting scope', 'Scope', 'spotter only: Range, then Fire has the sniper shoot'], ['Orders and the rest', 'More', '']];
+  const P = [['Walk', 'Left thumb', 'push right out to run'], ['Look', 'Right thumb', 'drag anywhere on that side'], ['Aim', 'Aim', 'then pinch, or − and +, to zoom'], ['Range and wind', 'Range', 'your spotter calls it; Set to call puts it on the sights'], ['Hold your breath', 'Steady', 'hold it down, then press Fire'], ['Spotting scope', 'Scope', 'spotter only: Range, then Fire has the sniper shoot'], ['Call your men to you', 'Follow me', 'at the top'], ['Other orders and the rest', 'More', ''], ['Orders to one man', 'His name', 'tap it at the top right; tap again for everyone']];
   const touch = matchMedia('(pointer: coarse)').matches;
   for (const d of document.querySelectorAll('[data-keys]')) d.innerHTML = (touch ? P : K).map(([a, b, c]) => `<p><b>${b}</b><span>${a}${c ? `<small>${c}</small>` : ''}</span></p>`).join('');
 }

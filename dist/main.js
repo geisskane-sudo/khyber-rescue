@@ -2674,6 +2674,9 @@ var Man = class {
     this.bandageT = 0;
     this.bandages = 2;
     this.steps = 0;
+    /** the way he last walked; on his way to his place behind the man he follows */
+    this.way = 0;
+    this.closing = false;
     /** elevation and windage set on the sight, rad; which way it is zoomed */
     this.dialUp = 0;
     this.dialRight = 0;
@@ -2683,7 +2686,11 @@ var Man = class {
     this.spare = this.weapon.mags;
   }
   get squad() {
-    return this.role === "sniper" || this.role === "spotter";
+    return this.role !== "guard" && this.role !== "airman";
+  }
+  /** what he is called on the radio */
+  get title() {
+    return this.role[0].toUpperCase() + this.role.slice(1);
   }
   get eyeUp() {
     const k = this.low;
@@ -3064,7 +3071,7 @@ var turn2 = (m, yaw, dt, k = 5) => {
   m.yaw += angleDiff(m.yaw, yaw) * Math.min(1, dt * k);
 };
 function mate(w, m, dt) {
-  const you = w.me, o = m.order;
+  const o = m.order;
   m.aim = false;
   if (m.bandageT) {
     w.move(m, 0, 0, dt);
@@ -3119,11 +3126,18 @@ function mate(w, m, dt) {
   }
   m.pitch *= 1 - Math.min(1, dt * 2);
   if (o.kind === "follow") {
-    const d = Math.hypot(you.x - m.x, you.z - m.z), far = you.speed > 0.3 ? 4 : 5.5, bx = you.x - Math.sin(you.yaw) * 3 - Math.cos(you.yaw) * 1.8, bz = you.z - Math.cos(you.yaw) * 3 + Math.sin(you.yaw) * 1.8;
-    if (d > far) {
+    const you = o.lead ?? w.me;
+    if (!you.alive || you === m) {
+      w.order(m, "hold");
+      return;
+    }
+    const i = w.squad.filter((q) => q !== you && q.alive && q.order.kind === "follow" && (q.order.lead ?? w.me) === you).indexOf(m), s = Math.sin(you.way), c = Math.cos(you.way), back = 3 + Math.floor(i / 2) * 3, side = i % 2 ? -2.2 : 2.2;
+    const d = Math.hypot(you.x - m.x, you.z - m.z), bx = you.x - s * back - c * side, bz = you.z - c * back + s * side;
+    if (d > back + (you.speed > 0.3 ? 1 : 2.5)) m.closing = true;
+    if (m.closing) {
       m.stance = d > 18 ? 0 : you.stance;
       if (d > 45) m.stance = 0;
-      w.go(m, bx, bz, d > 14 ? 4.6 : m.stance === 2 ? 0.6 : m.stance === 1 ? 1.5 : Math.max(2.1, Math.min(4.6, you.speed + 0.3)), dt, 1.6);
+      w.go(m, bx, bz, d > 14 ? 4.6 : m.stance === 2 ? 0.6 : m.stance === 1 ? 1.5 : Math.max(2.1, Math.min(4.6, you.speed + 0.3)), dt, 1.2) && (m.closing = false);
     } else {
       m.stance = you.stance;
       m.path = [];
@@ -3134,7 +3148,7 @@ function mate(w, m, dt) {
     m.stance = m.stance === 2 ? 1 : m.stance;
     if (w.go(m, o.x, o.z, m.stance ? 1.5 : 2.4, dt, 0.9)) {
       m.order = { ...o, kind: "hold" };
-      w.say(m.role === "sniper" ? "Sniper" : "Spotter", "In position.");
+      w.say(m.title, "In position.");
       m.stance = 2;
     }
   } else w.move(m, 0, 0, dt);
@@ -3167,6 +3181,8 @@ var World = class {
     this.held = false;
     this.confirmT = 0;
     this.optic = null;
+    /** who your orders go to: one man, or null for everyone */
+    this.to = null;
     this.saidT = 0;
     this.map = map ?? buildCompound();
     this.rng = new Rng(setup.seed);
@@ -3176,10 +3192,11 @@ var World = class {
     this.wind = new Wind(this.map.terrain, 2 + this.rng.next() * 5, this.rng.next() * Math.PI * 2);
     this.drop = this.map.drops[setup.drop % this.map.drops.length];
     const off = () => (this.rng.next() - 0.5) * 50, st2 = this.pf.nearestPassable(this.drop.at.x + off(), this.drop.at.z + off(), "foot");
-    this.squad = [new Man("sniper", "Reyes", st2.x, st2.z, "rifle"), new Man("spotter", "Hale", st2.x + 2.5, st2.z + 2, "carbine")];
+    this.squad = [new Man("sniper", "Reyes", st2.x, st2.z, "rifle"), new Man("spotter", "Hale", st2.x + 2.5, st2.z + 2, "carbine"), new Man("rifleman", "Marsh", st2.x - 2.5, st2.z + 2, "carbine")];
     for (const m of this.squad) {
       m.yaw = this.rng.next() * 6.28;
-      m.order = { kind: "follow", x: m.x, z: m.z, run: false };
+      m.order = { kind: m === this.me ? "hold" : "follow", x: m.x, z: m.z, run: false, lead: this.me };
+      m.way = m.yaw;
       m.stance = 1;
       m.low = 1;
     }
@@ -3216,14 +3233,32 @@ var World = class {
       { id: "confirm", text: "Get eyes on the Old Fort and confirm the airmen are there", done: false },
       { id: "leader", text: "Kill the band's commander", done: false },
       { id: "radio", text: "Kill the radio operator", done: false },
-      { id: "out", text: `Bring both men out to ${this.drop.rvName}`, done: false }
+      { id: "out", text: `Bring all ${["no", "one", "two", "three", "four", "five", "six"][this.squad.length]} men out to ${this.drop.rvName}`, done: false }
     ];
   }
   get me() {
     return this.squad[this.who];
   }
-  get other() {
-    return this.squad[1 - this.who];
+  /** the first of the squad with this work, living if there is one */
+  man(role) {
+    return this.squad.find((m) => m.role === role && m.alive) ?? this.squad.find((m) => m.role === role);
+  }
+  /** the men you are not */
+  get others() {
+    return this.squad.filter((m) => m !== this.me);
+  }
+  get ordered() {
+    const l = this.others.filter((m) => m.alive);
+    return this.to && l.includes(this.to) ? [this.to] : l;
+  }
+  /** give your orders to this man, or to everyone if he has them already */
+  pick(m) {
+    if (m.alive && m !== this.me) this.to = this.to === m ? null : m;
+  }
+  /** everyone, then each living man in turn */
+  nextTo() {
+    const l = this.others.filter((m) => m.alive), i = this.to ? l.indexOf(this.to) : -1;
+    this.to = l.length > 1 ? l[i + 1] ?? null : null;
   }
   *all() {
     yield* this.squad;
@@ -3240,7 +3275,7 @@ var World = class {
     this.says.push({ who, text: text2, t: this.time, kind });
     if (this.says.length > 40) this.says.shift();
   }
-  /** does either man see this, well enough to speak of it? */
+  /** does this man see this, well enough to speak of it? */
   sees(m, p) {
     const e = m.eye();
     return this.space.sight(e.x, e.y, e.z, p.x, p.y, p.z);
@@ -3258,7 +3293,7 @@ var World = class {
     if (this.pending && this.time >= this.pending.t) {
       const p = this.pending;
       this.pending = null;
-      this.call = { ...p.call, t: this.time };
+      if (p.call) this.call = { ...p.call, t: this.time };
       this.say("Spotter", p.text);
     }
   }
@@ -3266,7 +3301,7 @@ var World = class {
   steer(dt) {
     const m = this.me, q = this.input;
     if (!m.alive) {
-      if (this.other.alive) this.swap();
+      this.swap();
       return;
     }
     m.yaw = q.yaw;
@@ -3342,13 +3377,17 @@ var World = class {
     }
   }
   swap() {
-    if (!this.other.alive) return;
-    const o = this.me;
+    const n = this.squad.length, o = this.me;
+    let k = 1;
+    while (k < n && !this.squad[(this.who + k) % n].alive) k++;
+    if (k === n) return;
     o.aim = false;
-    this.who = 1 - this.who;
+    this.who = (this.who + k) % n;
     const m = this.me;
-    if (o.order.kind === "follow") o.order = { kind: "hold", x: o.x, z: o.z, run: false };
+    this.order(o, "hold");
+    if (this.to === m || !this.to?.alive) this.to = null;
     m.path = [];
+    m.closing = false;
     m.free = false;
     this.input.yaw = m.yaw;
     this.input.pitch = m.pitch;
@@ -3356,14 +3395,29 @@ var World = class {
     this.request = null;
   }
   command(kind, p) {
-    const m = this.other;
-    if (!m.alive) return;
-    const a = p ?? { x: m.x, z: m.z };
-    m.order = { kind, x: a.x, z: a.z, run: false };
+    const l = this.ordered;
+    if (!l.length) return;
+    const u = p ? Math.atan2(p.x - this.me.x, p.z - this.me.z) : 0;
+    l.forEach((m, i) => {
+      const k = (i - (l.length - 1) / 2) * 4;
+      this.order(m, kind, p && (k ? this.pf.nearestPassable(p.x + Math.cos(u) * k, p.z - Math.sin(u) * k, "foot") : p));
+    });
+    this.say(l.length > 1 ? "Squad" : l[0].title, kind === "follow" ? "On you." : kind === "hold" ? "Holding here." : "Moving.");
+  }
+  order(m, kind, p) {
+    m.order = { kind, x: p?.x ?? m.x, z: p?.z ?? m.z, run: false, lead: this.me };
     m.path = [];
     m.pathT = 0;
-    this.request = null;
-    this.say(m.role === "sniper" ? "Sniper" : "Spotter", kind === "follow" ? "On you." : kind === "hold" ? "Holding here." : "Moving.");
+    m.closing = false;
+    if (m.role === "sniper") this.request = null;
+  }
+  /** free to fire, or not; a squad of mixed minds is all let loose first */
+  loose() {
+    const l = this.ordered;
+    if (!l.length) return;
+    const on = !l.every((m) => m.free);
+    for (const m of l) m.free = on;
+    this.say(l.length > 1 ? "Squad" : l[0].title, on ? "Weapons free." : "Holding fire.");
   }
   /** over a low wall */
   hop(m) {
@@ -3412,6 +3466,7 @@ var World = class {
     else if (ok(m.x, nz)) m.z = nz;
     this.space.push(m, 0.32);
     m.speed = Math.hypot(m.x - ox, m.z - oz) / dt;
+    if (m.speed > 0.4) m.way = Math.atan2(m.x - ox, m.z - oz);
     m.phase += m.speed * dt / (m.speed > 3 ? 1.25 : 0.72) * Math.PI;
     const q = Math.floor(m.phase / Math.PI);
     if (q !== m.steps) {
@@ -3607,8 +3662,8 @@ var World = class {
   }
   /** the spotter calls the fall of shot */
   splash(b) {
-    const s = this.squad[1], hit = b.aimAt?.man && !b.aimAt.man.alive;
-    if (!s.alive || !b.aimAt || !b.best) return;
+    const s = this.man("spotter"), hit = b.aimAt?.man && !b.aimAt.man.alive;
+    if (!s?.alive || !b.aimAt || !b.best) return;
     if (this.sees(s, b.aimAt.p) < 0.1) return;
     if (hit || b.best.d < 0.2) {
       this.later(hit ? "Hit. He's down." : "Hit.");
@@ -3643,7 +3698,7 @@ var World = class {
         m.suppressed = 1.5;
         m.brain.track = 0;
         raise(this, m, b.by, 40);
-      } else if (m !== this.me && !again) this.say(m.role === "sniper" ? "Sniper" : "Spotter", "I'm hit!");
+      } else if (m !== this.me && !again) this.say(m.title, "I'm hit!");
     }
   }
   kill(m, yaw) {
@@ -3666,9 +3721,9 @@ var World = class {
     if (m.role === "airman") this.end(false, "One of the airmen has been killed. There is nobody left to rescue him for.");
   }
   // ---- the spotter's work ----
-  /** F: as the sniper, ask your spotter for the range and the wind; as the spotter, lase it yourself */
+  /** F: ask your spotter for the range (and, as the sniper, the wind); as the spotter, lase it yourself */
   ask() {
-    const m = this.me, a = this.sights(m), e = m.eye(), sp = this.squad[1], g = this.under(m, a, 8e-3);
+    const m = this.me, a = this.sights(m), e = m.eye(), sp = this.man("spotter"), sn = this.man("sniper"), g = this.under(m, a, 8e-3);
     let p;
     if (g) p = g.chest();
     else {
@@ -3679,11 +3734,11 @@ var World = class {
       }
       p = { x: h.x, y: h.y + 0.05, z: h.z };
     }
-    if (!sp.alive) {
+    if (!sp?.alive) {
       this.say("", "Your spotter is dead. Judge it by the reticle: a standing man is about 1.7 m tall.", "info");
       return;
     }
-    if (m.role === "sniper") {
+    if (m !== sp) {
       if (Math.hypot(sp.x - m.x, sp.z - m.z) > 20) {
         this.say("", "Your spotter is too far away to work with you.", "info");
         return;
@@ -3693,14 +3748,18 @@ var World = class {
         return;
       }
     }
-    const from = m.role === "sniper" ? e : this.squad[0].alive ? this.squad[0].eye() : e, D2 = Math.hypot(p.x - from.x, p.z - from.z);
+    const from = m === sp && sn?.alive ? sn.eye() : e, gun = (sn ?? m).weapon, D2 = Math.hypot(p.x - from.x, p.z - from.z);
     const here = this.windAt(sp.eye()), there = this.windAt(p), err = 1 + this.rng.gauss() * 0.14, u = { x: (p.x - from.x) / D2, z: (p.z - from.z) / D2 };
     if (m.role === "spotter") this.windCall = Math.round((-here.x * u.z + here.z * u.x) * 2) / 2;
-    const est = { x: (here.x * 0.55 + there.x * 0.45) * err, z: (here.z * 0.55 + there.z * 0.45) * err }, s = solve(this.squad[0].weapon, from, p, () => m.role === "spotter" ? this.across(from, p, this.windCall) : est);
-    const call = { range: Math.hypot(D2, p.y - from.y), up: (s.up - zero(this.squad[0].weapon)) * 1e3, wind: s.right * 1e3, man: g, p, t: this.time };
+    const est = { x: (here.x * 0.55 + there.x * 0.45) * err, z: (here.z * 0.55 + there.z * 0.45) * err }, s = solve(gun, from, p, () => m.role === "spotter" ? this.across(from, p, this.windCall) : est);
+    const call = { range: Math.hypot(D2, p.y - from.y), up: (s.up - zero(gun)) * 1e3, wind: s.right * 1e3, man: g, p, t: this.time };
     if (m.role === "spotter") {
       this.call = call;
       this.emit({ type: "click", x: m.x, y: m.y, z: m.z, mine: true });
+      return;
+    }
+    if (m.role !== "sniper") {
+      this.pending = { t: this.time + 1.7, call: null, text: `${Math.round(call.range)} metres.` };
       return;
     }
     const W = Math.abs(call.wind), text2 = `${Math.round(call.range)} metres. Up ${call.up.toFixed(1)}. ${W < 0.1 ? "No wind to speak of." : `Wind from the ${call.wind < 0 ? "left, hold left" : "right, hold right"} ${W.toFixed(1)}.`}`;
@@ -3713,8 +3772,8 @@ var World = class {
   /** the spotter corrects his reading of the wind, and the solution with it */
   adjust(d) {
     this.windCall = clamp(this.windCall + d, -15, 15);
-    const c = this.call, s0 = this.squad[0];
-    if (!c || !s0.alive) return;
+    const c = this.call, s0 = this.man("sniper");
+    if (!c || !s0?.alive) return;
     const e = s0.eye(), s = solve(s0.weapon, e, c.p, () => this.across(e, c.p, this.windCall));
     c.wind = s.right * 1e3;
     c.up = (s.up - zero(s0.weapon)) * 1e3;
@@ -3722,8 +3781,8 @@ var World = class {
   }
   /** as the spotter: tell the sniper to fire on the last target you ranged */
   send() {
-    const s = this.squad[0];
-    if (!s.alive) {
+    const s = this.man("sniper");
+    if (!s?.alive) {
       this.say("", "Your sniper is dead.", "info");
       return;
     }
@@ -3748,7 +3807,7 @@ var World = class {
     }
     this.say("Sniper", "Sending.");
     this.request = { call: this.call, t: this.time + 1.6 + this.rng.next() * 1.2 };
-    if (s.order.kind === "follow") s.order = { kind: "hold", x: s.x, z: s.z, run: false };
+    if (s.order.kind === "follow") s.order = { ...s.order, kind: "hold", x: s.x, z: s.z };
   }
   // ---- the mission ----
   /** the alarm goes up all over the fort; the radio starts calling for help */
@@ -3771,7 +3830,7 @@ var World = class {
       this.confirmT = ok ? this.confirmT + dt : 0;
       if (this.confirmT > 2) {
         T("confirm").done = true;
-        this.say(this.me.role === "sniper" ? "Sniper" : "Spotter", "Eyes on both airmen, sitting against the house wall. They're alive.");
+        this.say(this.me.title, "Eyes on both airmen, sitting against the house wall. They're alive.");
       }
     }
     if (!leader.alive && !T("leader").done) {
@@ -3797,13 +3856,14 @@ var World = class {
       }
     }
     if (!this.squad.some((m) => m.alive)) {
-      this.end(false, "Both men are dead. The airmen will have to wait for somebody else.");
+      this.end(false, "All your men are dead. The airmen will have to wait for somebody else.");
       return;
     }
     const main = T("confirm").done && T("leader").done && T("radio").done, alive = this.squad.filter((m) => m.alive);
     if (main && alive.every((m) => Math.hypot(m.x - this.drop.rv.x, m.z - this.drop.rv.z) < 35)) {
-      T("out").done = alive.length === 2;
-      this.end(true, alive.length === 2 ? "The band has lost its commander and its radio, the airmen are found, and both men are out. The way is clear for the rescue." : "The way is clear for the rescue, but only one of you came back.");
+      const all = alive.length === this.squad.length;
+      T("out").done = all;
+      this.end(true, all ? "The band has lost its commander and its radio, the airmen are found, and all your men are out. The way is clear for the rescue." : "The way is clear for the rescue, but not all of your men came back.");
     }
   }
   end(won, text2) {
@@ -6638,10 +6698,13 @@ var Hud = class {
     g.clearRect(0, 0, W, H);
     if (o.scoped) this.sights(g, W, H, r, w, eye2, o);
     if (!(o.scoped && document.documentElement.classList.contains("touch"))) this.drawCompass(g, W, H, r, w, dt);
-    const hp = !me.alive ? "Dead" : me.bleed ? `<b class="bad">${document.documentElement.classList.contains("touch") ? "Bleeding" : "Bleeding: press H"}</b>` : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? "Hurt" : "Unhurt", job = me.role === "sniper" ? "Sniper" : "Spotter";
-    this.set("me", `<h2>${me.name} <span>${job}</span></h2><p>${me.reloadT ? "Reloading" : me.bandageT ? "Bandaging" : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? "" : "s"}`}</p><p>${STANCES[me.stance]} \xB7 ${hp}</p>`);
-    const m = w.other, d = Math.round(Math.hypot(m.x - me.x, m.z - me.z));
-    this.set("other", m.alive ? `<h2>${m.name} <span>${m.role === "sniper" ? "Sniper" : "Spotter"}</span></h2><p>${m.order.kind === "follow" ? "With you" : m.order.kind === "move" ? "Moving" : "Holding"}, ${d < 6 ? "beside you" : `about ${Math.round(d / 5) * 5} m off`}</p><p>${m.free ? "Weapons free" : "Holding fire"}${m.bleed || m.hp < 60 ? ' \xB7 <b class="bad">hurt</b>' : ""}</p>` : `<h2>${m.name}</h2><p class="bad">Dead</p>`);
+    const hp = !me.alive ? "Dead" : me.bleed ? `<b class="bad">${document.documentElement.classList.contains("touch") ? "Bleeding" : "Bleeding: press H"}</b>` : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? "Hurt" : "Unhurt";
+    this.set("me", `<h2>${me.name} <span>${me.title}</span></h2><p>${me.reloadT ? "Reloading" : me.bandageT ? "Bandaging" : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? "" : "s"}`}</p><p>${STANCES[me.stance]} \xB7 ${hp}</p>`);
+    const kin = w.ordered, all = kin.length === w.others.filter((m) => m.alive).length, line1 = (m) => {
+      const d = Math.hypot(m.x - me.x, m.z - me.z), far = d < 8 ? "" : `, ${Math.round(d / 5) * 5} m off`, lead = m.order.lead;
+      return !m.alive ? '<b class="bad">dead</b>' : `${m.order.kind === "follow" ? lead && lead !== me ? `with ${lead.name}` : "with you" : m.order.kind === "move" ? "moving" : "holding"}${far}${m.free ? ", free to fire" : ""}${m.bleed || m.hp < 60 ? ', <b class="bad">hurt</b>' : ""}`;
+    };
+    this.set("other", `<h2><span>${!kin.length ? "You are alone" : `Orders to ${all ? kin.length > 1 ? "everyone" : kin[0].name : kin[0].name}`}</span></h2>${w.squad.map((m, i) => m === me ? "" : `<p data-man="${i}" class="${kin.includes(m) ? "" : "dim"}"><b>${m.name}</b> ${m.title}: ${line1(m)}</p>`).join("")}${kin.length && !document.documentElement.classList.contains("touch") ? '<p class="keys-l">1 follow me, 2 hold, 3 go where I look, 4 free to fire, Q choose who</p>' : ""}`);
     this.taskT -= dt;
     $("tasks").classList.toggle("off", this.taskT <= 0);
     this.set("tasks", `<h2>Orders</h2>${w.tasks.map((t) => `<p class="${t.done ? "done" : ""}">${t.text}</p>`).join("")}`);
@@ -6670,7 +6733,7 @@ var Hud = class {
     }
   }
   sights(g, W, H, r, w, eye2, o) {
-    const me = w.me, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.475, mil = H / 2 / Math.tan(eye2.fov / 2) * 1e-3, small = me.role === "spotter" && !o.glass, Q = small ? R * 0.92 : R;
+    const me = w.me, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.475, mil = H / 2 / Math.tan(eye2.fov / 2) * 1e-3, small = me.role !== "sniper" && !o.glass, Q = small ? R * 0.92 : R;
     g.fillStyle = "#020303";
     g.beginPath();
     g.rect(0, 0, W, H);
@@ -7462,7 +7525,7 @@ function begin(setup) {
   sound.start();
   sound.hush(false);
   grab();
-  world.say("", isTouch() ? "You are on the ground. Open the map and take a bearing." : "You are on the ground. Press M for the map, G for the compass.", "info");
+  world.say("", isTouch() ? "You are on the ground. Your men are with you. Open the map and take a bearing." : "You are on the ground and your men are with you. Press M for the map, G for the compass.", "info");
 }
 var cv = $2("gl");
 function grab() {
@@ -7618,7 +7681,7 @@ function press(k, repeat = false) {
         m.dialUp = Math.round(w.call.up * 10) / 1e4;
         m.dialRight = Math.round(w.call.wind * 10) / 1e4;
         sound.play({ type: "click", x: 0, y: 0, z: 0, mine: true }, w);
-      } else w.say("", "No call to set. Ask for the range first.", "info");
+      } else w.say("", !d ? "Only the sniper's sights can be set." : "No call to set. Ask for the range first.", "info");
       break;
     case "KeyR":
       w.reload(m);
@@ -7661,14 +7724,14 @@ function press(k, repeat = false) {
     case "Digit3": {
       const h = look2();
       if (h && Math.hypot(h.x - m.x, h.z - m.z) < 260) w.command("move", { x: h.x, z: h.z });
-      else w.say("", "Look at nearer ground to send him there.", "info");
+      else w.say("", "Look at nearer ground to send them there.", "info");
       break;
     }
     case "Digit4":
-      if (w.other.alive) {
-        w.other.free = !w.other.free;
-        w.say(w.other.role === "sniper" ? "Sniper" : "Spotter", w.other.free ? "Weapons free." : "Holding fire.");
-      }
+      w.loose();
+      break;
+    case "KeyQ":
+      w.nextTo();
       break;
   }
 }
@@ -7796,10 +7859,13 @@ var put = (id, s) => {
 function pad() {
   const w = world, m = w.me, sn = m.role === "sniper", sc = scoped();
   document.documentElement.classList.toggle("scoped", sc);
-  $2("touch").classList.toggle("spotter", !sn);
+  $2("touch").classList.toggle("spotter", m.role === "spotter");
+  $2("touch").classList.toggle("carbine", !sn);
   show("dial", sc);
   $2("touch").classList.toggle("small", !sn && !glass);
   show("more", more);
+  document.documentElement.classList.toggle("more", more);
+  put("t-who", w.to ? `Orders to ${w.to.name}` : "Orders to all");
   show("t-bandage", m.bleed > 0 && !m.bandageT && m.bandages > 0);
   const on = { compass: hud.compass, nv, glass, aim: aim || glass, more };
   document.querySelectorAll("#touch [data-on]").forEach((b) => b.classList.toggle("on", on[b.dataset.on]));
@@ -7905,8 +7971,15 @@ function touches() {
     e.preventDefault();
     const k = b.dataset.k;
     press(k);
-    if (b.parentElement.id === "more") more = false;
+    if (k !== "More" && k !== "KeyQ") more = false;
   }));
+  $2("other").addEventListener("pointerdown", (e) => {
+    const i = e.target.closest("[data-man]")?.dataset.man;
+    if (mode === "play" && i) {
+      e.preventDefault();
+      world.pick(world.squad[+i]);
+    }
+  });
   document.querySelectorAll("#touch [data-hold], #touch [data-zoom]").forEach((b) => {
     let h = 0;
     const go = () => b.dataset.hold ? press(b.dataset.hold, true) : zoom(b.dataset.zoom === "1" ? 1.08 : 1 / 1.08), stop = () => {

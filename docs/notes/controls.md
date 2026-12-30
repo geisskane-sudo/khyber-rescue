@@ -11,6 +11,8 @@ Files: `src/main.ts` (controls, loop, menus), `src/ui/hud.ts` (sights, compass, 
 - The paper map never shows where you are. No markers or arrows in the picture (owner's decision).
 - Text on the screen is plain British English, short, no jargon where a common word will do.
 
+- From the squad thread, 2026-12-30: Q chooses who gets orders (on touch, tap his name, or "Orders to" under More); "Follow me" is in the top row; the men's lines are `#other`, one to a man. Touch class `carbine` = not the sniper.
+
 ## Known weak points
 - Upright on a phone is cramped.
 - Look speed by touch was set by guess (`turn` in `main.ts`).

@@ -5,7 +5,7 @@ import { clamp, lerp } from '../core/math';
 
 export type Stance = 0 | 1 | 2; // standing, crouched, lying
 export const STANCES = ['Standing', 'Crouched', 'Lying'];
-export type Role = 'sniper' | 'spotter' | 'guard' | 'airman';
+export type Role = 'sniper' | 'spotter' | 'rifleman' | 'guard' | 'airman';
 export type Mood = 'routine' | 'suspicious' | 'alert' | 'search';
 export interface Part { a: P3; b: P3; r: number; part: 'head' | 'body' | 'legs' }
 
@@ -15,7 +15,8 @@ export class Brain {
   thinkT = 0; burst = 0; burstT = 0; shoutT = -1; react = 0; sees: Man | null = null; found = new Set<Man>(); goal: P | null = null; fromHome = false; nerve = 0;
   /** how long he has had his man in his sights (s), which steadies him; his turn to fire, and when he may next take one */ track = 0; fireT = -1; restT = -1; cover: P | null = null; coverT = 0;
 }
-export interface Order { kind: 'follow' | 'hold' | 'move'; x: number; z: number; run: boolean }
+/** `lead`: the man he follows, who is not always the one you are now */
+export interface Order { kind: 'follow' | 'hold' | 'move'; x: number; z: number; run: boolean; lead?: Man }
 
 let ID = 1;
 export class Man {
@@ -25,11 +26,14 @@ export class Man {
   wind = 100; /** breath left when holding it (s) */ breath = 6; sit = false; perch = 0; hitT = -9; shotT = -99; suppressed = 0;
   path: P[] = []; pathT = 0; stuckT = 0; vault: { t: number; x0: number; z0: number; x1: number; z1: number } | null = null;
   brain: Brain | null = null; order: Order = { kind: 'follow', x: 0, z: 0, run: false }; free = false; bandageT = 0; bandages = 2; steps = 0;
+  /** the way he last walked; on his way to his place behind the man he follows */ way = 0; closing = false;
   /** elevation and windage set on the sight, rad; which way it is zoomed */ dialUp = 0; dialRight = 0; zoom = 0;
   constructor(public role: Role, public name: string, public x: number, public z: number, w: Weapon['id'], public post: Post | null = null) {
     this.weapon = WEAPONS[w]; this.mag = this.weapon.mag; this.spare = this.weapon.mags;
   }
-  get squad() { return this.role === 'sniper' || this.role === 'spotter'; }
+  get squad() { return this.role !== 'guard' && this.role !== 'airman'; }
+  /** what he is called on the radio */
+  get title() { return this.role[0].toUpperCase() + this.role.slice(1); }
   get eyeUp() { const k = this.low; return this.sit ? 0.86 : (k < 1 ? lerp(1.64, 1.08, k) : lerp(1.08, 0.42, k - 1)) + this.perch; }
   eye(): P3 { const f = this.low > 1 ? 0.25 * (this.low - 1) : 0; return { x: this.x + Math.sin(this.yaw) * f, y: this.y + this.eyeUp, z: this.z + Math.cos(this.yaw) * f }; }
   /** the middle of what can be hit */
