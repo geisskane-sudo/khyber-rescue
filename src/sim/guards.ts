@@ -28,6 +28,11 @@ export function hear(w: World, x: number, z: number, far: number, near: number, 
     if (b.nerve >= 1.9) raise(w, g, null, 60); else if (b.mood === 'routine') { mood(g, 'suspicious', w); if (w.rng.next() < 0.4) w.emit({ type: 'shout', x: g.x, y: g.y + 1.6, z: g.z, k: 0.4 }); }
   }
 }
+/** dogs or goats have made a noise at (x, z): the nearest few men who heed it go to see; it is no alarm */
+export function drawn(w: World, x: number, z: number, far: number, chance: number, most: number) {
+  const near = w.guards.filter(g => g.alive && g.brain!.mood === 'routine').map(g => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter(o => o.d < far).sort((a, b) => a.d - b.d);
+  for (const { g, d } of near) { if (most <= 0) return; if (w.rng.next() > chance * (1 - 0.5 * d / far)) continue; const b = g.brain!; b.last = about(w, { x, z }, 4 + d * 0.08); b.lastT = w.time; mood(g, 'suspicious', w); if (!g.post!.keep) most--; }
+}
 /** this man is now sure there is an enemy about; a moment later he shouts it */
 export function raise(w: World, g: Man, who: Man | null, err: number) {
   const b = g.brain!; if (who) { b.last = about(w, who, err); b.lastT = w.time; }

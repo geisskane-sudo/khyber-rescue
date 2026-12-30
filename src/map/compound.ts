@@ -6,8 +6,10 @@ import type { MapResult } from './types';
 export interface Lamp { x: number; z: number; up: number; reach: number; power: number; fire: boolean }
 export interface P { x: number; z: number }
 export interface Post { name: string; role: 'leader' | 'radio' | 'sentry' | 'patrol' | 'yard'; route: P[]; /** yaw looked along at a post, and how far to either side */ face?: number; sweep?: number; wait: [number, number]; perch?: number; sit?: boolean; /** he never leaves this post, whatever happens */ keep?: boolean }
+/** a dog, or a herd of n goats, and how far they stray from their place */
+export interface Herd { kind: 'dog' | 'goats'; at: P; n: number; roam: number }
 export interface Drop { name: string; at: P; rv: P; rvName: string; text: string }
-export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[] }
+export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; beasts: Herd[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[] }
 
 const at = (x: number, z: number): P => ({ x: FORT.x + x, z: FORT.z + z });
 export function buildCompound(): Compound {
@@ -38,6 +40,12 @@ export function buildCompound(): Compound {
       { name: 'Picquet on the neck', role: 'sentry', route: [{ x: -283, z: -322 }], face: -E, sweep: 1.3, wait: [6, 12] },
       { name: 'Wall walker', role: 'patrol', route: [at(-24, 22), at(-24, -22), at(-24, 22), at(12, 24)], wait: [8, 16] },
       { name: 'Col patrol', role: 'patrol', route: west, wait: [6, 14] }, { name: 'Col patrol', role: 'patrol', route: west.map(p => ({ x: p.x + 2, z: p.z + 1 })), wait: [6, 14] },
+    ],
+    // (first places, to be made random with the missions: the hamlet, the fort yard, and a herd with its dog in each valley you may come by)
+    beasts: [
+      { kind: 'dog', at: { x: 52, z: 88 }, n: 1, roam: 18 }, { kind: 'dog', at: at(-9, 13), n: 1, roam: 10 },
+      { kind: 'goats', at: { x: -395, z: 160 }, n: 9, roam: 16 }, { kind: 'dog', at: { x: -385, z: 172 }, n: 1, roam: 22 },
+      { kind: 'goats', at: { x: 325, z: -106 }, n: 9, roam: 16 }, { kind: 'dog', at: { x: 316, z: -98 }, n: 1, roam: 22 },
     ],
     drops: [
       { name: 'West', at: { x: -132, z: 276 }, rv: { x: -300, z: 250 }, rvName: 'the bend of the side valley', text: 'You come in on foot from the south-west, by the mouth of the side valley.' },

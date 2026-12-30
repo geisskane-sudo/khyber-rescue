@@ -1908,6 +1908,15 @@ function buildCompound() {
       { name: "Col patrol", role: "patrol", route: west, wait: [6, 14] },
       { name: "Col patrol", role: "patrol", route: west.map((p) => ({ x: p.x + 2, z: p.z + 1 })), wait: [6, 14] }
     ],
+    // (first places, to be made random with the missions: the hamlet, the fort yard, and a herd with its dog in each valley you may come by)
+    beasts: [
+      { kind: "dog", at: { x: 52, z: 88 }, n: 1, roam: 18 },
+      { kind: "dog", at: at(-9, 13), n: 1, roam: 10 },
+      { kind: "goats", at: { x: -395, z: 160 }, n: 9, roam: 16 },
+      { kind: "dog", at: { x: -385, z: 172 }, n: 1, roam: 22 },
+      { kind: "goats", at: { x: 325, z: -106 }, n: 9, roam: 16 },
+      { kind: "dog", at: { x: 316, z: -98 }, n: 1, roam: 22 }
+    ],
     drops: [
       { name: "West", at: { x: -132, z: 276 }, rv: { x: -300, z: 250 }, rvName: "the bend of the side valley", text: "You come in on foot from the south-west, by the mouth of the side valley." },
       { name: "East", at: { x: 205, z: -66 }, rv: { x: 400, z: -116 }, rvName: "the head of the eastern valley", text: "You come in on foot from the south-east, by the lower end of the valley south of the long ridge." }
@@ -2788,6 +2797,18 @@ function hear(w, x, z, far, near, weight, from) {
     }
   }
 }
+function drawn(w, x, z, far, chance, most) {
+  const near = w.guards.filter((g) => g.alive && g.brain.mood === "routine").map((g) => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter((o) => o.d < far).sort((a, b) => a.d - b.d);
+  for (const { g, d } of near) {
+    if (most <= 0) return;
+    if (w.rng.next() > chance * (1 - 0.5 * d / far)) continue;
+    const b = g.brain;
+    b.last = about(w, { x, z }, 4 + d * 0.08);
+    b.lastT = w.time;
+    mood(g, "suspicious", w);
+    if (!g.post.keep) most--;
+  }
+}
 function raise(w, g, who, err) {
   const b = g.brain;
   if (who) {
@@ -3436,6 +3457,232 @@ function mate(w, m, dt) {
   } else w.move(m, 0, 0, dt);
 }
 
+// src/sim/beasts.ts
+var BARK = 130;
+var BLEAT = 70;
+var ID2 = 1;
+var Beast = class {
+  constructor(kind, x, z, yaw, home, roam, w) {
+    this.kind = kind;
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.home = home;
+    this.roam = roam;
+    this.id = ID2++;
+    this.y = 0;
+    this.speed = 0;
+    this.phase = 0;
+    this.alive = true;
+    this.deadT = 0;
+    this.fallYaw = 0;
+    this.lie = 0;
+    /** how sure he is that a stranger is about, 0–1 */
+    this.stir = 0;
+    this.foe = null;
+    this.roused = 0;
+    this.goal = null;
+    this.voiceT = 0;
+    this.said = 0;
+    this.toldT = -99;
+    this.fleeT = 0;
+    this.restT = w.rng.range(1, 20);
+    this.thinkT = w.rng.next() * 0.2;
+    this.idleT = w.rng.range(20, 120);
+  }
+  /** the line through the body that a bullet can strike, and how thick it is */
+  body() {
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), h = this.y + (this.lie > 0.5 ? 0.2 : this.kind === "dog" ? 0.45 : 0.52);
+    return { a: { x: this.x - s * 0.3, y: h, z: this.z - c * 0.3 }, b: { x: this.x + s * 0.42, y: h + 0.1, z: this.z + c * 0.42 }, r: 0.16 };
+  }
+  kill(yaw) {
+    this.alive = false;
+    this.fallYaw = yaw;
+    this.speed = 0;
+  }
+  step(w, dt) {
+    if (!this.alive) {
+      this.deadT += dt;
+      return;
+    }
+    this.thinkT -= dt;
+    if (this.thinkT <= 0) {
+      this.thinkT = 0.2;
+      if (this.kind === "dog") this.sniff(w, 0.2);
+      else this.shy(w);
+    }
+    if (this.kind === "dog") this.dog(w, dt);
+    else this.goat(w, dt);
+    this.lie = clamp(this.lie + (this.speed < 0.05 && this.restT > 6 && !this.roused && this.fleeT <= 0 ? dt * 0.5 : -dt * 2.5), 0, 1);
+    const y = w.space.walkY(this.x, this.z);
+    this.y += (y - this.y) * Math.min(1, dt * 12);
+  }
+  /** how strongly he has wind of this man: by nose, ear and eye; 0 is not at all */
+  sense(w, m) {
+    const dx = this.x - m.x, dz = this.z - m.z, d = Math.hypot(dx, dz);
+    if (d > 75) return 0;
+    const v = w.wind.at(this.x, this.z, 1, w.time), s = Math.hypot(v.x, v.z) || 1, along = (dx * v.x + dz * v.z) / (Math.max(d, 0.1) * s);
+    const nose = 9 + 46 * Math.max(0, along) ** 2 * Math.min(1, s / 1.5), ear = m.speed < 0.15 ? 0 : m.speed > 3 ? 55 : m.low > 1.5 ? 5 : m.low > 0.5 ? 10 : 22, eye2 = d < 45 && w.space.sight(this.x, this.y + 0.6, this.z, m.x, m.chest().y, m.z) > 0.2 ? (w.setup.light === "night" ? 20 : 40) * m.show : 0;
+    return clamp(1 - d / Math.max(nose, ear, eye2), 0, 1);
+  }
+  sniff(w, dt) {
+    let best = 0;
+    for (const m of w.squad) if (m.alive) {
+      const k = this.sense(w, m);
+      if (k > best) {
+        best = k;
+        this.foe = { x: m.x, z: m.z };
+      }
+    }
+    this.stir = clamp(this.stir + (best > 0 ? dt * (0.12 + best * 0.9) : -dt * 0.08), 0, 1);
+    if (this.stir >= 1) this.roused = 7;
+    else if (this.roused > 0) this.roused = Math.max(0, this.roused - dt);
+  }
+  dog(w, dt) {
+    this.voiceT -= dt;
+    const f = this.foe;
+    if (this.roused > 0 && f) {
+      this.restT = 3;
+      this.goal = null;
+      const d = Math.hypot(f.x - this.x, f.z - this.z), H = Math.hypot(this.x - this.home.x, this.z - this.home.z);
+      this.face(Math.atan2(f.x - this.x, f.z - this.z), dt, 6);
+      if (d > 9 && H < this.roam) this.walk(w, f, 3, dt);
+      else this.speed = 0;
+      if (this.voiceT <= 0) {
+        this.voice(w, 1);
+        this.said++;
+        this.voiceT = this.said % 4 ? 0.35 + w.rng.next() * 0.3 : 1.2 + w.rng.next() * 1.5;
+        if (this.said >= 4 && w.time - this.toldT > 35) {
+          this.toldT = w.time;
+          drawn(w, this.x + (f.x - this.x) * 0.5, this.z + (f.z - this.z) * 0.5, BARK, 0.95, 3);
+        }
+      }
+      return;
+    }
+    this.said = 0;
+    if (this.stir > 0.35 && f) {
+      this.restT = 2;
+      this.speed = 0;
+      this.face(Math.atan2(f.x - this.x, f.z - this.z), dt, 4);
+      if (this.voiceT <= 0) {
+        this.voice(w, 0.12);
+        this.voiceT = 2;
+      }
+      return;
+    }
+    this.idleT -= dt;
+    if (this.idleT <= 0) {
+      this.idleT = w.rng.range(60, 240);
+      this.voice(w, 0.8);
+    }
+    this.wander(w, 1.1, 8, 50, dt);
+  }
+  shy(w) {
+    if (this.fleeT > 0) return;
+    for (const m of w.squad) if (m.alive) {
+      const d = Math.hypot(m.x - this.x, m.z - this.z);
+      if (d < (m.speed > 3 ? 18 : m.low > 1.5 ? 3.5 : m.low > 0.5 ? 6 : 9)) {
+        this.scare(w, m);
+        return;
+      }
+    }
+  }
+  /** off he goes, and those beside him with him */
+  scare(w, from, k = 0) {
+    if (!this.alive || this.kind !== "goat" || this.fleeT > 0 || k > 3) return;
+    const a = Math.atan2(this.x - from.x, this.z - from.z) + (w.rng.next() - 0.5) * 0.9, r = 14 + w.rng.next() * 12;
+    this.goal = { x: this.x + Math.sin(a) * r, z: this.z + Math.cos(a) * r };
+    this.fleeT = 4 + w.rng.next() * 3;
+    if (w.rng.next() < 0.7) this.voice(w, 1);
+    for (const o of w.beasts) if (o !== this && Math.hypot(o.x - this.x, o.z - this.z) < 6) o.scare(w, from, k + 1);
+    if (!k && w.time - this.toldT > 30) {
+      for (const o of w.beasts) if (o.kind === "goat" && o.home === this.home) o.toldT = w.time;
+      drawn(w, this.x, this.z, BLEAT, 0.6, 2);
+    }
+  }
+  goat(w, dt) {
+    if (this.fleeT > 0 && this.goal) {
+      this.fleeT -= dt;
+      if (!this.walk(w, this.goal, 4, dt)) this.speed = 0;
+      if (this.fleeT <= 0) {
+        this.goal = null;
+        this.restT = 4;
+      }
+      return;
+    }
+    this.idleT -= dt;
+    if (this.idleT <= 0) {
+      this.idleT = w.rng.range(40, 160);
+      this.voice(w, 0.4);
+    }
+    this.wander(w, 0.6, 5, w.setup.light === "night" ? 90 : 25, dt);
+  }
+  wander(w, v, lo, hi, dt) {
+    if (this.goal) {
+      if (!this.walk(w, this.goal, v, dt) || Math.hypot(this.goal.x - this.x, this.goal.z - this.z) < 0.6) {
+        this.goal = null;
+        this.restT = w.rng.range(lo, hi);
+      }
+      return;
+    }
+    this.speed = 0;
+    this.restT -= dt;
+    if (this.restT <= 0) {
+      const a = w.rng.next() * 6.283, r = Math.sqrt(w.rng.next()) * this.roam * 0.6;
+      this.goal = { x: this.home.x + Math.sin(a) * r, z: this.home.z + Math.cos(a) * r };
+    }
+  }
+  face(yaw, dt, k) {
+    this.yaw += angleDiff(this.yaw, yaw) * Math.min(1, dt * k);
+  }
+  /** a step towards p; false when something is in the way */
+  walk(w, p, v, dt) {
+    const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
+    if (d < 0.3) {
+      this.speed = 0;
+      return true;
+    }
+    this.face(Math.atan2(dx, dz), dt, 5);
+    const nx = this.x + dx / d * v * dt, nz = this.z + dz / d * v * dt;
+    if (!w.pf.isPassable(nx + dx / d * 0.5, nz + dz / d * 0.5, "foot")) {
+      this.speed = 0;
+      return false;
+    }
+    const ox = this.x, oz = this.z;
+    this.x = nx;
+    this.z = nz;
+    w.space.push(this, 0.3);
+    this.speed = Math.hypot(this.x - ox, this.z - oz) / dt;
+    this.phase += this.speed * dt * 4.5;
+    return this.speed > v * 0.2;
+  }
+  voice(w, k) {
+    w.emit({ type: this.kind === "dog" ? "bark" : "bleat", x: this.x, y: this.y + 0.6, z: this.z, k });
+  }
+};
+function stock(w) {
+  const out = [];
+  for (const h of w.map.beasts) for (let i = 0; i < h.n; i++) {
+    const a = w.rng.next() * 6.283, r = h.n > 1 ? Math.sqrt(w.rng.next()) * h.roam * 0.6 : 0, q = w.pf.nearestPassable(h.at.x + Math.sin(a) * r, h.at.z + Math.cos(a) * r, "foot"), b = new Beast(h.kind === "dog" ? "dog" : "goat", q.x, q.z, w.rng.next() * 6.283, h.at, h.roam, w);
+    w.space.push(b, 0.3);
+    b.y = w.space.walkY(b.x, b.z);
+    out.push(b);
+  }
+  return out;
+}
+function startle(w, x, z, far) {
+  for (const b of w.beasts) {
+    const d = Math.hypot(b.x - x, b.z - z);
+    if (!b.alive || d > far) continue;
+    if (b.kind === "goat") b.scare(w, { x, z }, 1);
+    else {
+      b.foe = { x, z };
+      b.stir = 1;
+      b.roused = 5;
+    }
+  }
+}
+
 // src/sim/world.ts
 var STEP = 1 / 60;
 var World = class {
@@ -3443,6 +3690,7 @@ var World = class {
     this.setup = setup;
     this.time = 0;
     this.guards = [];
+    this.beasts = [];
     this.who = 0;
     this.bullets = [];
     this.events = [];
@@ -3514,6 +3762,7 @@ var World = class {
       return m;
     });
     for (const m of this.all()) m.y = this.space.walkY(m.x, m.z);
+    this.beasts = stock(this);
     this.tasks = [
       { id: "confirm", text: "Get eyes on the Old Fort and confirm the airmen are there", done: false },
       { id: "leader", text: "Kill the band's commander", done: false },
@@ -3577,6 +3826,7 @@ var World = class {
     for (const m of this.squad) if (m !== this.me && m.alive) mate(this, m, dt);
     for (const g of this.guards) if (g.alive) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
+    for (const b of this.beasts) b.step(this, dt);
     this.flight(dt);
     this.mission(dt);
     if (this.pending && this.time >= this.pending.t) {
@@ -3870,6 +4120,7 @@ var World = class {
     if (m.squad) {
       this.stats.shots++;
       hear(this, m.x, m.z, w.heard, w.placed, 1);
+      startle(this, m.x, m.z, 70);
       if (this.setup.light !== "day") {
         for (const g of this.guards) if (g.alive && Math.hypot(g.x - m.x, g.z - m.z) < 160 && Math.abs(angleDiff(g.yaw, Math.atan2(m.x - g.x, m.z - g.z))) < 0.9 && this.sees(g, e) > 0.2) raise(this, g, m, 6);
       }
@@ -3905,6 +4156,15 @@ var World = class {
             }
           }
         }
+        let beast = null;
+        for (const q of this.beasts) if (q.alive && Math.abs(q.x - p.x) < 20 && Math.abs(q.z - p.z) < 20) {
+          const s2 = q.body(), a = approach(p, b, s2.a, s2.b);
+          if (a.d < s2.r && a.t <= end) {
+            end = a.t;
+            struck = null;
+            beast = q;
+          }
+        }
         if (b.aimAt) {
           const t = b.aimAt.man?.alive ? b.aimAt.man.chest() : b.aimAt.p, a = approach(p, b, t, t);
           if (!b.best || a.d < b.best.d) {
@@ -3912,7 +4172,13 @@ var World = class {
             b.best = { d: a.d, up: y - t.y, right: (-(x - t.x) * dz + (z - t.z) * dx) / R, range: R };
           }
         }
-        if (struck) {
+        if (beast) {
+          live = false;
+          const x = p.x + (b.x - p.x) * end, z = p.z + (b.z - p.z) * end;
+          beast.kill(Math.atan2(b.vx, b.vz));
+          this.emit({ type: "blood", x, y: p.y + (b.y - p.y) * end, z });
+          startle(this, x, z, 25);
+        } else if (struck) {
           live = false;
           const x = p.x + (b.x - p.x) * end, y = p.y + (b.y - p.y) * end, z = p.z + (b.z - p.z) * end;
           this.wound(struck, b, part);
@@ -4988,7 +5254,7 @@ function buildBare(sp) {
   }
   return mb;
 }
-var BARK = [0.33, 0.25, 0.17];
+var BARK2 = [0.33, 0.25, 0.17];
 function buildSpecies(sp, canopy) {
   const ball = (col, x, y, z, rx, ry, rz, _seg, _ring, jitter) => canopy.push({ col, x, y, z, rx, ry, rz, jitter });
   const mb = new MeshBuilder(PROP_STRIDE);
@@ -5026,7 +5292,7 @@ function buildSpecies(sp, canopy) {
     }
     case "willow": {
       const leaf = [0.42, 0.5, 0.2];
-      propCyl(mb, BARK, 0, 0, 0, 0.1, 0.45, 0.04, 0.07, 0.05);
+      propCyl(mb, BARK2, 0, 0, 0, 0.1, 0.45, 0.04, 0.07, 0.05);
       ball(leaf, 0.08, 0.62, 0.02, 0.46, 0.3, 0.46, 8, 5, 0.2);
       for (let i = 0; i < 6; i++) {
         const a = i / 6 * Math.PI * 2;
@@ -5036,9 +5302,9 @@ function buildSpecies(sp, canopy) {
     }
     case "fruit": {
       const leaf = [0.34, 0.44, 0.19];
-      propCyl(mb, BARK, 0, 0, 0, 0, 0.3, 0, 0.06, 0.05);
-      propCyl(mb, BARK, 0, 0.28, 0, -0.2, 0.5, 0.06, 0.035, 0.02);
-      propCyl(mb, BARK, 0, 0.28, 0, 0.2, 0.48, -0.04, 0.035, 0.02);
+      propCyl(mb, BARK2, 0, 0, 0, 0, 0.3, 0, 0.06, 0.05);
+      propCyl(mb, BARK2, 0, 0.28, 0, -0.2, 0.5, 0.06, 0.035, 0.02);
+      propCyl(mb, BARK2, 0, 0.28, 0, 0.2, 0.48, -0.04, 0.035, 0.02);
       ball(leaf, -0.18, 0.62, 0.06, 0.3, 0.24, 0.3, 6, 4, 0.35);
       ball([leaf[0] * 1.08, leaf[1] * 1.05, leaf[2]], 0.18, 0.6, -0.04, 0.3, 0.23, 0.3, 6, 4, 0.35);
       break;
@@ -5098,7 +5364,7 @@ function buildScrubClump() {
 
 // src/render/foliage.ts
 var LEAF_STRIDE = 13;
-var BARK2 = -1;
+var BARK3 = -1;
 var PLAIN = -2;
 var CORE = -3;
 var LEAF_SIZE = 128;
@@ -5195,7 +5461,7 @@ function leafTexture() {
 function buildTree(sp, lod, bare = false) {
   const mb = new MeshBuilder(LEAF_STRIDE), canopy = [], lay = LAYER[sp];
   const base = bare ? buildBare(sp) : buildSpecies(sp, canopy);
-  for (let i = 0; i < base.data.length; i += base.stride) mb.vertex(...base.data.slice(i, i + 9), 0, 0, BARK2, 0);
+  for (let i = 0; i < base.data.length; i += base.stride) mb.vertex(...base.data.slice(i, i + 9), 0, 0, BARK3, 0);
   mb.idx.push(...base.idx);
   const rnd = rand(sp.length * 131 + sp.charCodeAt(0) * 17);
   const shell = (c, code, seg, ring, shade2, k) => {
@@ -6137,6 +6403,60 @@ function gearMeshes(fine) {
   return [lathed(f, [[-0.02, 0.3], [-0.015, 0.7], [0.02, 0.97], [0.98, 0.97], [1.015, 0.7], [1.02, 0.3]]), ball.mesh, box.mesh, lathed(f, [[-0.06, 0.1], [-0.04, 0.6], [0.02, 0.94], [0.3, 1], [0.7, 0.82], [0.98, 0.64], [1.04, 0.4], [1.06, 0.1]]), limb(f), skirt(f), torso(f), plates(f), vest(f), rig(f), head(f, false), head(f, true), helmet(f), nightTubes(f), turban(f), pakol(f), hair(f), boot(f), hand(f, false), hand(f, true), rifle(f), carbine(f), ak(f), magazine(f, 0), magazine(f, 1), magazine(f, 2)];
 }
 
+// src/render/beasts.ts
+var DOGS = [[0.5, 0.39, 0.25], [0.3, 0.24, 0.18], [0.62, 0.56, 0.45]];
+var GOATS = [[0.13, 0.11, 0.1], [0.33, 0.22, 0.15], [0.66, 0.62, 0.55], [0.2, 0.17, 0.15]];
+var unit = (a) => {
+  const l = Math.hypot(...a) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+var cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function beasts(data, w) {
+  for (const b of w.beasts) one(data, b, w);
+}
+function one(data, b, w) {
+  const dog = b.kind === "dog", coat = dog ? DOGS[b.id % 3] : GOATS[b.id % 4], dark = [coat[0] * 0.6, coat[1] * 0.6, coat[2] * 0.6], s = Math.sin(b.yaw), c = Math.cos(b.yaw), dead = b.alive ? 0 : clamp(b.deadT / 0.4, 0, 1), roll = dead * 1.45, big = (dog ? 1 : 0.92) + b.id % 5 * 0.03;
+  const pit = Math.atan2(w.space.y(b.x + s * 0.4, b.z + c * 0.4) - w.space.y(b.x - s * 0.4, b.z - c * 0.4), 0.8), f = [s * Math.cos(pit), Math.sin(pit), c * Math.cos(pit)], l0 = [c, 0, -s], u0 = cross(f, l0), cr = Math.cos(roll), sr = Math.sin(roll), l = [0, 1, 2].map((i) => l0[i] * cr + u0[i] * sr), u = [0, 1, 2].map((i) => u0[i] * cr - l0[i] * sr);
+  const at2 = (p) => [0, 1, 2].map((i) => [b.x, b.y + dead * 0.12, b.z][i] + (l[i] * p[0] + u[i] * p[1] + f[i] * p[2]) * big);
+  const put2 = (k, x, y2, z, o, q) => {
+    const d = data[k], i = d.push();
+    d.arr.set([x[0], y2[0], z[0], o[0], x[1], y2[1], z[1], o[1], x[2], y2[2], z[2], o[2], q[0], q[1], q[2], 0], i);
+  };
+  const seg = (k, p, q, rx, rz, col) => {
+    const a = at2(p), e = at2(q), y2 = [e[0] - a[0], e[1] - a[1], e[2] - a[2]], n = unit(y2);
+    let x = unit(cross(n, Math.abs(n[0] * l[0] + n[1] * l[1] + n[2] * l[2]) > 0.9 ? f : l));
+    const z = cross(x, n);
+    put2(k, x.map((v) => v * rz * big), y2, z.map((v) => v * rx * big), a, col);
+  };
+  const ball = (p, r, col) => put2(1, l.map((v) => v * r[0] * big), u.map((v) => v * r[1] * big), f.map((v) => v * r[2] * big), at2(p), col);
+  const lie = b.alive ? b.lie : 0, h = lerp(dog ? 0.54 : 0.58, 0.17, lie), walk = clamp(b.speed / 1.2, 0, 1), run = clamp(b.speed / 4, 0, 1), up = b.stir > 0.35 || b.speed > 1 ? 1 : 0;
+  const bob = Math.abs(Math.sin(b.phase)) * 0.03 * run, y = h + bob, W = dog ? 0.088 : 0.108, feed = !dog && b.speed < 0.7 && lie < 0.3 && b.alive ? 1 : 0;
+  seg(0, [0, y - 5e-3, 0.24], [0, y + 0.015, -0.28], W * (dog ? 1.25 : 1.45), W * 0.97, coat);
+  ball([0, y - 0.01, 0.22], [W, W * 1.6, 0.17], coat);
+  ball([0, y + 0.02, -0.27], [W * 0.95, W * (dog ? 1.2 : 1.4), 0.15], coat);
+  for (const x of [1, -1]) for (const z of [1, -1]) {
+    const ph = b.phase + (x * z > 0 ? 0 : Math.PI), sw = Math.sin(ph) * walk * (0.1 + run * 0.14), lift = Math.max(0, Math.cos(ph)) * walk * 0.07, top = [x * W * 0.62, y - 0.05, z * 0.25], foot = [x * W * 0.7, lerp(0.02 + lift, 0.04, lie), z * 0.25 + lerp(sw, z > 0 ? 0.26 : 0.18, lie)], knee = [x * W * 0.7, (top[1] + foot[1]) / 2, (top[2] + foot[2]) / 2 + (z > 0 ? 0.03 : -0.05)];
+    seg(3, top, knee, 0.05, 0.05, coat);
+    seg(3, knee, foot, 0.027, 0.027, dark);
+  }
+  const shout2 = dog && b.roused > 0 ? 0.5 + 0.5 * Math.sin(w.time * 13) : 0, hd = feed ? [Math.sin(w.time * 0.7 + b.id) * 0.06, 0.14, 0.55] : [0, y + (dog ? 0.2 : 0.3) + up * 0.05 + shout2 * 0.04, 0.47];
+  seg(3, [0, y + 0.05, 0.27], hd, dog ? 0.085 : 0.07, 0.08, coat);
+  ball(hd, dog ? [0.07, 0.072, 0.09] : [0.055, 0.065, 0.095], coat);
+  const nose = feed ? [hd[0], 0.03, hd[2] + 0.07] : [0, hd[1] - 0.045 + shout2 * 0.05, hd[2] + 0.17];
+  seg(3, [hd[0], hd[1] - 0.01, hd[2] + 0.03], nose, 0.045, 0.045, dog ? dark : coat);
+  ball(nose, [0.018, 0.016, 0.016], [0.05, 0.05, 0.05]);
+  if (shout2 > 0.3) seg(3, [0, hd[1] - 0.04, hd[2] + 0.03], [0, hd[1] - 0.09, hd[2] + 0.13], 0.03, 0.02, dark);
+  for (const x of [1, -1]) if (dog) seg(3, [x * 0.045, hd[1] + 0.04, hd[2] - 0.02], [x * 0.06, hd[1] + 0.125, hd[2] - 0.03], 0.012, 0.03, dark);
+  else {
+    seg(3, [x * 0.045, hd[1] + 0.02, hd[2] - 0.03], [x * 0.14, hd[1] - 0.05, hd[2] - 0.05], 0.012, 0.028, dark);
+    if (b.id % 3) {
+      seg(3, [x * 0.025, hd[1] + 0.05, hd[2] - 0.02], [x * 0.05, hd[1] + 0.17, hd[2] - 0.1], 0.016, 0.016, [0.3, 0.27, 0.22]);
+    }
+  }
+  if (dog) seg(3, [0, y + 0.07, -0.4], [Math.sin(w.time * 6) * 0.03 * (1 - up), y + (b.roused > 0 ? 0.3 : 0.02), -0.62], 0.03, 0.03, coat);
+  else seg(3, [0, y + 0.1, -0.4], [0, y + 0.2, -0.46], 0.022, 0.022, dark);
+}
+
 // src/render/bodies.ts
 var LIMB_ATTR = [{ loc: 0, size: 3 }, { loc: 1, size: 3 }, { loc: 2, size: 4 }];
 var LIMB_INST = [{ loc: 4, size: 4 }, { loc: 5, size: 4 }, { loc: 6, size: 4 }, { loc: 7, size: 4 }];
@@ -6360,6 +6680,7 @@ var Bodies = class {
       this.man(m, w, dt);
     }
     this.to = this.data;
+    beasts(this.data, w);
     {
       const p2 = w.map.flag, y = w.space.t.heightAt(p2.x, p2.z), v = w.wind.at(p2.x, p2.z, 6, w.time), s = Math.hypot(v.x, v.z), u = [v.x / s, 0, v.z / s], lift = clamp(s / 7, 0.05, 1);
       let a2 = [p2.x, y + 5.7, p2.z];
@@ -8492,6 +8813,22 @@ var Sound = class {
           this.noise(300, 0.7, 0.2, 0.7);
         }
         break;
+      case "bark": {
+        const k = e.k ?? 1, g = 0.75 * k / (1 + d / 55), b = 420 + Math.random() * 60;
+        if (k < 0.3) {
+          this.tone(95, 80, 0.9, g * 1.6, late, pan, "sawtooth", 260);
+          break;
+        }
+        this.tone(b, b * 0.55, 0.13, g, late, pan, "sawtooth", 900);
+        this.noise(1500, 1.2, 0.11, g * 0.6, late, pan, "bandpass", 600);
+        this.noise(500, 0.6, 0.5, g * 0.08, late + 0.1, pan);
+        break;
+      }
+      case "bleat": {
+        const g = 0.4 * (e.k ?? 1) / (1 + d / 35), b = 430 + Math.random() * 130;
+        for (let i = 0; i < 7; i++) this.tone(b * (i % 2 ? 1.06 : 0.97), b * 0.95, 0.075, g * (1 - i * 0.09), late + i * 0.07, pan, "sawtooth", 1300);
+        break;
+      }
       case "radio":
         this.noise(2400, 3, 0.09, 0.07, 0, 0, "bandpass");
         break;

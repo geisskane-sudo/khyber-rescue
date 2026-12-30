@@ -1,5 +1,5 @@
 # Guards
-Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` (`posts`); the alarm and reinforcements are in `src/sim/world.ts` (`alarm`, `mission`).
+Files: `src/sim/guards.ts`; dogs and goats in `src/sim/beasts.ts` (shapes in `src/render/beasts.ts`, places in `beasts` in `compound.ts`); their posts and routes are in `src/map/compound.ts` (`posts`); the alarm and reinforcements are in `src/sim/world.ts` (`alarm`, `mission`).
 
 **Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: they must be dangerous but fair: when the player dies he should see what he did wrong.
 
@@ -19,6 +19,9 @@ Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` 
 - A shout gives a rough place only, worse the further off the enemy is; a man who sees you again calls out again.
 - After a fight a man is `wary` for good: no sitting, shorter halts, his points visited in no fixed order, slightly sharper eyes.
 
+- Dogs (`sense`): nose up to 55 m when the wind blows from you to him, 9 m otherwise; ears 5 m crawling to 55 m running; eyes 20 m at night. Half roused he growls (heard only near by); roused he barks, and after four barks up to three guards within 130 m go to look (`drawn`). Never an alarm by itself. Now and then a dog barks at nothing.
+- Goats run from a man within 3.5 m (crawling) to 18 m (running); up to two guards within 70 m may look. Shots within 70 m stir both. Both can be shot.
+
 ## Known weak points
 - One guard at 10 m is still very deadly by day (about 3 s, standing).
 - They do not treat wounded or use torches. Nobody replaces a dead man at a kept post.
@@ -28,11 +31,13 @@ Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` 
 ## Owner's decisions
 - 2026-12-30: fairer shooting first, then searching and teamwork (pairs sharing out the ground, one pair firing while another works round, gate, tower and prisoners always guarded, a shout gives only a rough direction, wary for the rest of the mission).
 - 2026-12-30, after playing: guards "a little too accurate from a huge distance". The walk in should give a reason to be careful and go slowly. Play should feel like ARMA or Squad, with success earned, in small numbers.
+- 2026-12-30: animals first, then civilians, then vehicles. Animals make a noise and may draw attention within a reasonable distance. Not every civilian raises the alarm, and none runs across the map: some freeze, some run, some kick up a fuss, some are fine; one may slip indoors and call the enemy off screen, or may not. You can cuff one you cannot avoid. Killing one is no defeat but may count against you; avoiding them should always pay best. The player is **never told** that an alarm has been raised.
 
 ## Next
 - Torches for night searches (needs Look and sound).
-- Civilians, animals and vehicles that can raise the alarm: propose first. The mission thread says where they belong, this one how they behave.
+- Civilians, then a pickup patrol (both approved, see decisions). Places come from the mission thread; the cuff key from Controls, which needs one function on the world saying whether a civilian is near enough to cuff and one that does it.
+- Nobody notices a dead dog yet.
 - For the rescue (proposed, not yet approved; see `mission.md`): being seen close up must be survivable; guards who use doors and rooms, and one who takes the pilot indoors at the alarm.
 
 ## Tests
-`tests/sim.ts` sections 1, 5, 7, 9 and 11; `tests/play.ts` for the mission as a whole.
+`tests/sim.ts` sections 1, 5, 7, 9, 11 and 13; `tests/play.ts` for the mission as a whole.
