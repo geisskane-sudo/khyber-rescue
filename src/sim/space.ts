@@ -45,7 +45,7 @@ export class Space {
     for (let j = Math.floor((z - r) / BUCKET); j <= Math.floor((z + r) / BUCKET); j++) for (let i = Math.floor((x - r) / BUCKET); i <= Math.floor((x + r) / BUCKET); i++) for (const q of this.rocks.get(j * 4096 + i) ?? []) fn(q);
   }
   /** the first thing a straight line from a to b strikes */
-  ray(ax: number, ay: number, az: number, bx: number, by: number, bz: number): Hit | null {
+  ray(ax: number, ay: number, az: number, bx: number, by: number, bz: number, /** a bullet: canvas does not stop it */ bullet = false): Hit | null {
     const dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz); if (L < 1e-6) return null;
     let best = 2, kind: Hit['kind'] = 'ground', box: Box | undefined;
     // the ground: strides as long as the clearance allows, then halving in
@@ -66,7 +66,7 @@ export class Space {
       const m = (q + 0.5) / n; if (m - 1 / n > best) break;
       const mx = ax + dx * m, mz = az + dz * m;
       this.t.boxesNear(mx, mz, half, b => {
-        if (b.kind === 'abatis') return;
+        if (b.kind === 'abatis' || (bullet && b.kind === 'tent')) return;
         const c = Math.cos(b.yaw), sn = Math.sin(b.yaw), y0 = this.base(b), H = b.h * (b.kind === 'rubble' ? 0.7 : b.kind === 'sangar' ? 0.85 : 1);
         const lx = (ax - b.x) * c - (az - b.z) * sn, lz = (ax - b.x) * sn + (az - b.z) * c, ux = dx * c - dz * sn, uz = dx * sn + dz * c;
         let t0 = 0, t1 = 1;

@@ -11,6 +11,7 @@ button { min-height: 44px; padding: 8px 18px; border: 1.5px solid var(--ink); bo
 button:hover { background: rgb(33 31 27 / .1); } button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 #go, .main { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; } #go:hover, .main:hover { background: #86160f; }
+#orders .big { width: min(560px, 100%); } #orders h3 { font-size: 17px; font-weight: 600; margin: 10px 0 0; } #orders .row { position: sticky; bottom: -18px; background: var(--paper); margin: 8px -22px -18px; padding: 10px 22px 14px; border-top: 1px solid var(--line); } #orders .needs-light { font-weight: 600; color: var(--red); } #for-random, #for-fort { display: grid; gap: 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 
 #play section, #note, #says p { position: absolute; text-shadow: 0 1px 3px #000, 0 0 8px #000; }

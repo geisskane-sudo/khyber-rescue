@@ -39,12 +39,16 @@
 <main id="menu" class="hidden">
   <div class="brief">
     <h1>Khyber Rescue</h1>
-    <p>Two airmen are held in the Old Fort above the gorge. You are the sniper, the spotter and the rifleman sent ahead of the rescue. Confirm they are there, kill the band's commander and its radio operator, and get all three men out.</p>
+    <p>You are the sniper, the spotter and the rifleman, in the hills above the Khyber. Find an armed band, kill its commander and its radio operator, and get all three men out.</p>
     <p class="needs">On a phone, hold it sideways. The left thumb walks, the right thumb looks.</p>
-    <h2>Way in</h2>
-    <div class="row"><button data-pick="drop" data-v="0">West</button><button data-pick="drop" data-v="1">East</button></div><p id="drop-t"></p>
+    <h2>Mission</h2>
+    <div class="row"><button data-pick="mission" data-v="random">Different each time</button><button data-pick="mission" data-v="fort">The airmen at the fort</button></div>
+    <div id="for-random"><h2>Place</h2>
+    <div class="row"><button data-pick="place" data-v="any">Any</button><button data-pick="place" data-v="fort">Old Fort</button><button data-pick="place" data-v="hamlet">Hamlet</button><button data-pick="place" data-v="farm">Farmstead</button><button data-pick="place" data-v="block">Roadblock</button><button data-pick="place" data-v="camp">Camp</button></div></div>
+    <div id="for-fort"><p>Two airmen are held in the Old Fort above the gorge. Confirm they are there, then deal with the commander and the operator.</p><h2>Way in</h2>
+    <div class="row"><button data-pick="drop" data-v="0">West</button><button data-pick="drop" data-v="1">East</button></div><p id="drop-t"></p></div>
     <h2>Light</h2>
-    <div class="row"><button data-pick="light" data-v="night">Night</button><button data-pick="light" data-v="dawn">First light</button><button data-pick="light" data-v="day">Day</button></div>
+    <div class="row"><button data-pick="light" data-v="any">Any</button><button data-pick="light" data-v="night">Night</button><button data-pick="light" data-v="dawn">First light</button><button data-pick="light" data-v="day">Day</button></div>
     <button id="go">Start</button>
     <details><summary>Controls</summary><div class="keys" data-keys></div></details>
     <p class="small">First stage of the game. The people, the band and the operation are invented; the ground is modelled on the hills round Ali Masjid.</p>
@@ -55,7 +59,9 @@
   <div class="sets"><label>Look speed <input id="sens" type="range" min="0.3" max="3" step="0.05"></label><label>Sound <input id="vol" type="range" min="0" max="1" step="0.05"></label><label>Picture <select id="quality"><option value="high">Best</option><option value="medium">Middling</option><option value="low">Fastest</option></select></label><label class="tick"><input id="invert" type="checkbox"> Up looks down</label></div>
   <div class="keys" data-keys></div></div></div>
 
-<div id="end" class="cover hidden"><div class="sheet big"><h2 id="end-h"></h2><p id="end-t"></p><dl id="end-s"></dl><div class="row"><button id="again" class="main">Go again</button><button id="to-menu">Back to the briefing</button></div></div></div>
+<div id="orders" class="cover hidden"><div class="sheet big"><h2>Your orders</h2><div id="orders-b"></div><div class="row"><button id="set-off" class="main">Set off</button><button id="another">Draw another</button><button id="orders-back">Back</button></div></div></div>
+
+<div id="end" class="cover hidden"><div class="sheet big"><h2 id="end-h"></h2><p id="end-t"></p><dl id="end-s"></dl><div class="row"><button id="again" class="main">Go again</button><button id="new">New mission</button><button id="to-menu">Back to the briefing</button></div></div></div>
 
 <script>
 {

@@ -11,7 +11,7 @@ export interface Herd { kind: 'dog' | 'goats'; at: P; n: number; roam: number }
 /** someone who lives here: where he works (one place: he sits there), and the ground before his door */
 export interface Folk { name: string; route: P[]; home?: P }
 export interface Drop { name: string; at: P; rv: P; rvName: string; text: string }
-export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; beasts: Herd[]; folk: Folk[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[] }
+export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; beasts: Herd[]; folk: Folk[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[]; /** where the commander runs from fire */ shelter: P[]; /** "in the fort" */ at: string }
 
 const at = (x: number, z: number): P => ({ x: FORT.x + x, z: FORT.z + z });
 export function buildCompound(): Compound {
@@ -26,7 +26,7 @@ export function buildCompound(): Compound {
   return {
     ...m,
     lamps: [{ ...at(-4, 5), up: 0.5, reach: 16, power: 1.5, fire: true }, { ...at(-7.5, 15.6), up: 2.7, reach: 13, power: 0.9, fire: false }, { ...at(8, -1.6), up: 2.3, reach: 11, power: 0.8, fire: false }],
-    mast: at(-12, -4), flag: at(16.5, 14), yard: at(0, 2), reinforce: { x: m.landmarks.kotal.x, z: m.landmarks.kotal.z },
+    mast: at(-12, -4), flag: at(16.5, 14), yard: at(0, 2), at: 'in the fort', shelter: [at(-11, 11), at(14, 11), at(-11, -12), at(14, -12)], reinforce: { x: m.landmarks.kotal.x, z: m.landmarks.kotal.z },
     crates: [{ ...at(-10, 1), yaw: 0.2 }, { ...at(13, 6), yaw: 1.3 }, { ...at(-14, 9), yaw: 0.7 }],
     airmen: [{ ...at(6.6, -1.2), yaw: S }, { ...at(8.6, -1.2), yaw: S }],
     posts: [

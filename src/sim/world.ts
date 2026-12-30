@@ -12,9 +12,12 @@ import { mate } from './mate';
 import { note, peek, spot, type Foe } from './cover';
 import { Beast, stock, startle } from './beasts';
 import { alarmed, cuffable, live, settle, tie } from './folk';
+import { pitch } from '../map/places';
+import type { Plan } from './plan';
 
 export type Light = 'night' | 'dawn' | 'day';
-export interface Setup { drop: number; light: Light; seed: number }
+/** with a plan (`plan.ts`) the mission is a drawn one; without, it is the first mission, at the fort with the airmen */
+export interface Setup { drop: number; light: Light; seed: number; plan?: Plan }
 export interface Bullet extends Shot { by: Man; w: Weapon; t: number; px: number; py: number; pz: number; ox: number; oz: number; aimAt: { man: Man | null; p: P3 } | null; best: { d: number; up: number; right: number; range: number } | null; passed: Set<Man>; tracer: boolean }
 export type GameEvent = { type: 'shot' | 'crack' | 'dust' | 'spark' | 'blood' | 'step' | 'bolt' | 'reload' | 'dry' | 'shout' | 'radio' | 'click' | 'hurt' | 'bark' | 'bleat'; x: number; y: number; z: number; w?: Weapon['id']; mine?: boolean; k?: number };
 export interface Say { who: string; text: string; t: number; kind: 'radio' | 'near' | 'info' }
@@ -35,7 +38,7 @@ export class World {
   stats = { shots: 0, hits: 0, longest: 0, down: 0, /** people of the place killed by the squad, and tied up */ civilians: 0, cuffed: 0 }; private held = false; private confirmT = 0; optic: { from: P3; yaw: number; pitch: number; mag: number } | null = null;
 
   constructor(public setup: Setup, map?: Compound) {
-    this.map = map ?? buildCompound(); this.rng = new Rng(setup.seed);
+    const base = map ?? buildCompound(), plan = setup.plan; this.map = plan ? { ...base, ...plan.layout } : base; pitch(base.terrain, plan ? [plan.place, ...(plan.other ? [plan.other] : [])] : []); this.rng = new Rng(setup.seed);
     this.space = new Space(this.map.terrain); this.pf = new PathFinder(this.map.terrain); this.pf.isPassable(0, 0, 'foot');
     this.wind = new Wind(this.map.terrain, 2 + this.rng.next() * 5, this.rng.next() * Math.PI * 2);
     this.drop = this.map.drops[setup.drop % this.map.drops.length];
@@ -57,6 +60,7 @@ export class World {
       { id: 'confirm', text: 'Get eyes on the Old Fort and confirm the airmen are there', done: false },
       { id: 'leader', text: 'Kill the band\'s commander', done: false }, { id: 'radio', text: 'Kill the radio operator', done: false },
       { id: 'out', text: `Bring all ${['no', 'one', 'two', 'three', 'four', 'five', 'six'][this.squad.length]} men out to ${this.drop.rvName}`, done: false }];
+    if (plan) { const c = this.tasks[0]; if (plan.other) c.text = plan.either; else this.tasks.shift(); }
   }
   /** the guards the squad knows of, where each was last seen */ foes = new Map<Man, Foe>(); private spotT = 0;
   get me() { return this.squad[this.who]; }
@@ -212,7 +216,7 @@ export class World {
       let live = true;
       for (let s = 0; s < 4 && live; s++) {
         const p = { x: b.x, y: b.y, z: b.z }, v = this.windAt(p); fly(b, b.w.bc, dt / 4, v.x, v.z); b.t += dt / 4;
-        const h = this.space.ray(p.x, p.y, p.z, b.x, b.y, b.z); let end = h ? h.t : 1, struck: Man | null = null, part = '';
+        const h = this.space.ray(p.x, p.y, p.z, b.x, b.y, b.z, true); let end = h ? h.t : 1, struck: Man | null = null, part = '';
         for (const m of this.all()) {
           if (m === b.by || !m.alive) continue; const mx = m.x - p.x, mz = m.z - p.z, L = Math.hypot(b.x - p.x, b.z - p.z);
           if (Math.hypot(mx, mz) > L + 45) continue;
@@ -303,15 +307,16 @@ export class World {
   }
 
   // ---- the mission ----
-  /** the player is never told of it, only hears and sees what follows (owner's decision). The alarm goes up all over the fort; the radio starts calling for help */
+  /** the player is never told of it, only hears and sees what follows (owner's decision). The alarm goes up all over the place; the radio starts calling for help */
   alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); }
   private mission(dt: number) {
-    const T = (id: Task['id']) => this.tasks.find(t => t.id === id)!, leader = this.guards[0], radio = this.guards[1];
-    // eyes on the airmen: a magnified look held on them for two seconds by whichever man you are
+    const T = (id: Task['id']) => this.tasks.find(t => t.id === id) ?? { done: true }, plan = this.setup.plan, leader = this.guards[0], radio = this.guards[1];
+    // eyes on the airmen, or on the men you are after: a magnified look held on them for two seconds by whichever man you are
     const o = this.optic; if (!T('confirm').done && o && o.mag >= 4) {
-      const ok = this.airmen.some(a => { const c = a.chest(), dx = c.x - o.from.x, dz = c.z - o.from.z, d = Math.hypot(dx, dz); return Math.hypot(angleDiff(o.yaw, Math.atan2(dx, dz)), Math.atan2(c.y - o.from.y, d) - o.pitch) < Math.min(0.03, 0.35 / o.mag) && this.space.sight(o.from.x, o.from.y, o.from.z, c.x, c.y + 0.2, c.z) > 0.2; });
-      this.confirmT = ok ? this.confirmT + dt : 0; if (this.confirmT > 2) { T('confirm').done = true; this.say(this.me.title, 'Eyes on both airmen, sitting against the house wall. They\'re alive.'); }
+      const ok = (plan ? [leader, radio].filter(g => g.alive) : this.airmen).some(a => { const c = a.chest(), dx = c.x - o.from.x, dz = c.z - o.from.z, d = Math.hypot(dx, dz); return Math.hypot(angleDiff(o.yaw, Math.atan2(dx, dz)), Math.atan2(c.y - o.from.y, d) - o.pitch) < Math.min(0.03, 0.35 / o.mag) && this.space.sight(o.from.x, o.from.y, o.from.z, c.x, c.y + 0.2, c.z) > 0.2; });
+      this.confirmT = ok ? this.confirmT + dt : 0; if (this.confirmT > 2) { T('confirm').done = true; this.say(this.me.title, plan ? `That's them. They're ${this.map.at}.` : 'Eyes on both airmen, sitting against the house wall. They\'re alive.'); }
     }
+    if (plan && (!leader.alive || !radio.alive)) T('confirm').done = true;
     if (!leader.alive && !T('leader').done) { T('leader').done = true; this.say('', 'The commander is dead.', 'info'); }
     if (!radio.alive && !T('radio').done) { T('radio').done = true; this.say('', 'The radio operator is dead.', 'info'); }
     // help: ninety seconds on the radio brings six more men up from the north
@@ -319,9 +324,9 @@ export class World {
       this.reinforced = true; const q = this.map.reinforce, last = this.guards.find(g => g.brain!.last)?.brain!.last ?? this.map.yard;
       for (let i = 0; i < 6; i++) { const p = this.pf.nearestPassable(q.x + (i % 3) * 3, q.z + Math.floor(i / 3) * 3, 'foot'), m = new Man('guard', 'Reinforcement', p.x, p.z, 'ak', { name: 'Reinforcement', role: 'patrol', route: [this.map.yard, p], wait: [10, 20] }); m.brain = new Brain(); m.brain.mood = 'search'; m.brain.moodT = this.time; m.brain.wary = true; m.brain.last = { ...last }; m.brain.lastT = this.time; m.y = this.space.walkY(m.x, m.z); this.guards.push(m); }
     }
-    if (!this.squad.some(m => m.alive)) { this.end(false, 'All your men are dead. The airmen will have to wait for somebody else.'); return; }
+    if (!this.squad.some(m => m.alive)) { this.end(false, plan ? 'All your men are dead, and the band carries on.' : 'All your men are dead. The airmen will have to wait for somebody else.'); return; }
     const main = T('confirm').done && T('leader').done && T('radio').done, alive = this.squad.filter(m => m.alive);
-    if (main && alive.every(m => Math.hypot(m.x - this.drop.rv.x, m.z - this.drop.rv.z) < 35)) { const all = alive.length === this.squad.length; T('out').done = all; this.end(true, all ? 'The band has lost its commander and its radio, the airmen are found, and all your men are out. The way is clear for the rescue.' : 'The way is clear for the rescue, but not all of your men came back.'); }
+    if (main && alive.every(m => Math.hypot(m.x - this.drop.rv.x, m.z - this.drop.rv.z) < 35)) { const all = alive.length === this.squad.length; T('out').done = all; if (plan) this.end(true, `The band has lost its commander and its radio, ${all ? 'and all your men are out.' : 'but not all of your men came back.'}`); else this.end(true, all ? 'The band has lost its commander and its radio, the airmen are found, and all your men are out. The way is clear for the rescue.' : 'The way is clear for the rescue, but not all of your men came back.'); }
   }
   end(won: boolean, text: string) { if (!this.result) this.result = { won, text }; }
 }

@@ -8,7 +8,7 @@ export enum Ground { Dirt = 0, Scree = 1, Cliff = 2, Track = 3, Field = 4, Villa
 export const GROUND_NAMES = ['Open ground', 'Scree & boulders', 'Rock face', 'Track', 'Fallow fields', 'Village', 'Stream bed', 'Scrub', 'Deep water', 'Ford', 'Orchard',
   'Standing crops', 'Ploughed field', 'Flooded field', 'Field bank', 'Irrigation ditch', 'Pine forest', 'Nullah (dry ravine)', 'Vineyard (deep trenches)', 'Karez (well mounds)', 'Green crops'];
 
-export interface Box { x: number; z: number; w: number; d: number; h: number; yaw: number; kind: 'house' | 'wall' | 'sangar' | 'tower' | 'emplacement' | 'rubble' | 'abatis';
+export interface Box { x: number; z: number; w: number; d: number; h: number; yaw: number; kind: 'house' | 'wall' | 'sangar' | 'tower' | 'emplacement' | 'rubble' | 'abatis' | 'tent';
   /** burnt brick rather than mud (drawing only) */
   brick?: boolean;
   /** seconds of work done clearing it (felled trees; sim/abatis.ts) */
@@ -18,7 +18,7 @@ export interface Box { x: number; z: number; w: number; d: number; h: number; ya
   /** query stamp (Terrain.boxesNear) */
   _q?: number; }
 /** protection a structure gives men behind it (and standing on its stamped cells) */
-export const BOX_COVER: Record<Box['kind'], number> = { wall: 0.6, house: 0.75, tower: 0.75, sangar: 0.7, emplacement: 0.7, rubble: 0.4, abatis: 0.3 };
+export const BOX_COVER: Record<Box['kind'], number> = { wall: 0.6, house: 0.75, tower: 0.75, sangar: 0.7, emplacement: 0.7, rubble: 0.4, abatis: 0.3, tent: 0.1 };
 const BOX_BUCKET = 16;
 /** a wall this high (m) stops everyone: men must climb it, horses and guns find a gate or a breach (owner, 2026-12-27) */
 export const HIGH_WALL = 2;
@@ -405,6 +405,7 @@ export class Terrain {
         }
         this.block[i] = Math.max(this.block[i], b.h);
         if (b.kind === 'house' || b.kind === 'tower') { this.solid[i] = 1; this.ground[i] = Ground.Village; }
+        if (b.kind === 'tent') this.solid[i] = 1;
         this.hard[i] = Math.max(this.hard[i], cov);
         if (b.kind === 'abatis') this.nohorse[i] = 1;
       }

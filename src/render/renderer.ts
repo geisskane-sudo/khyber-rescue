@@ -106,9 +106,9 @@ export class Renderer {
   private buildProps() {
     const t = this.world.terrain, gl = this.gl;
     const mk = (mb: MeshBuilder) => ({ mesh: uploadMesh(gl, mb, PROP_ATTR, PROP_INST), data: new InstanceData(10, 64) });
-    const house = mk(M.buildHouse()), wall = mk(M.buildWall()), sangar = mk(M.buildSangar()), rubble = mk(M.buildRock()), scrub = mk(M.buildScrubClump());
+    const house = mk(M.buildHouse()), wall = mk(M.buildWall()), sangar = mk(M.buildSangar()), rubble = mk(M.buildRock()), scrub = mk(M.buildScrubClump()), tent = mk(M.buildTent(0));
     const put = (d: InstanceData, ...v: number[]) => { const o = d.push(); d.arr.set(v.length < 10 ? [...v, 1, 1, 1] : v, o); };
-    this.boxProps = { house: house.data, wall: wall.data, sangar: sangar.data, rubble: rubble.data }; this.fillBoxes();
+    this.boxProps = { house: house.data, wall: wall.data, sangar: sangar.data, rubble: rubble.data, tent: tent.data }; this.fillBoxes();
     const hsh = (x: number, z: number, k: number) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
     const rockSets = [0, 1, 2, 3].map(k => mk(M.buildRockShape(k)));
     for (const r of t.rocks) { const k = Math.floor(hsh(r.x, r.z, 1) * 4) % 4, tint = 0.88 + hsh(r.x, r.z, 2) * 0.22, warm = hsh(r.x, r.z, 4) * 0.06, sq = 0.8 + hsh(r.x, r.z, 5) * 0.4; put(rockSets[k].data, r.x, t.heightAt(r.x, r.z) - r.s * (k === 2 ? 0.06 : 0.15), r.z, r.yaw, r.s * sq, r.s * (k === 3 ? 0.95 : 0.8), r.s / sq, tint + warm, tint, tint - warm); }
@@ -120,17 +120,23 @@ export class Renderer {
       const sp = (tr.kind === 'pine' ? 'pine' : species.includes(tr.sp as M.TreeSpecies) ? tr.sp : 'mulberry') as M.TreeSpecies, row = sp === 'mulberry' && tr.h > 4 * tr.r, rr = row ? tr.r * 1.8 : tr.r, hh = row ? tr.h * 0.6 : tr.h;
       put(grove(sp).data, tr.x, y - 0.1, tr.z, yaw, rr * 2.2, hh, rr * 2.2, v, v, v);
     }
-    // stores in the yard, the legs of the lamps, the radio mast
-    const crate = mk(M.buildWall([0.34, 0.36, 0.24])), pole = mk(M.buildWall([0.3, 0.3, 0.3])), m = this.world.map, G = (x: number, z: number) => t.heightAt(x, z);
-    for (const c of m.crates) for (let k = 0; k < 4; k++) { const a = (k % 2) * 1.15 - 0.5, up = k > 2 ? 0.5 : 0, b = k === 2 ? 0.75 : 0; const x = c.x + a * Math.cos(c.yaw) + b * Math.sin(c.yaw), z = c.z - a * Math.sin(c.yaw) + b * Math.cos(c.yaw); put(crate.data, x, G(x, z) + up, z, c.yaw + k * 0.06, 1.05, 0.5, 0.6, 0.85 + k * 0.08, 0.85 + k * 0.08, 0.85); }
-    for (const l of m.lamps) if (!l.fire) put(pole.data, l.x, G(l.x, l.z), l.z, 0, 0.06, l.up + 0.05, 0.06); 
-    put(pole.data, m.mast.x, G(m.mast.x, m.mast.z), m.mast.z, 0, 0.07, 9.5, 0.07); for (const [a, h] of [[0.4, 8.8], [0.7, 7.9], [1, 7]]) put(pole.data, m.mast.x, G(m.mast.x, m.mast.z) + h, m.mast.z, 0.5, a * 1.6, 0.035, 0.035);
-    put(crate.data, m.mast.x + 0.2, G(m.mast.x, m.mast.z), m.mast.z + 0.9, 0.1, 0.9, 0.62, 0.55, 0.7, 0.7, 0.8); put(pole.data, m.flag.x, G(m.flag.x, m.flag.z), m.flag.z, 0, 0.06, 6.2, 0.06);
-    this.props = [{ ...house, det: 'plaster' }, { ...wall, det: 'plaster' }, { ...sangar, det: 'rock' }, ...rockSets.map(r => ({ ...r, det: 'rock' as const })), scrub, { ...rubble, det: 'plaster' }, crate, pole];
+    const crate = mk(M.buildWall([0.34, 0.36, 0.24])), pole = mk(M.buildWall([0.3, 0.3, 0.3])); this.stores = { crate: crate.data, pole: pole.data }; this.furnish(this.world.map);
+    this.props = [{ ...house, det: 'plaster' }, { ...wall, det: 'plaster' }, { ...sangar, det: 'rock' }, ...rockSets.map(r => ({ ...r, det: 'rock' as const })), scrub, { ...rubble, det: 'plaster' }, { ...tent, det: 'plaster' }, crate, pole];
     this.initCrops();
     // dry grass about the feet: a tuft of narrow blades
     const gb = new MeshBuilder(6); for (let k = 0; k < 9; k++) { const a = k * 2.4, r = 0.05 + (k % 3) * 0.05, h = 0.6 + (k * 37 % 10) / 22, lx = Math.sin(a), lz = Math.cos(a), w = 0.012, x = lx * r, z = lz * r, b = gb.count; gb.vertex(x - lz * w, 0, z + lx * w, 0, k / 9, 0); gb.vertex(x + lz * w, 0, z - lx * w, 0, k / 9, 0); gb.vertex(x + lx * 0.12 - lz * w * 0.7, h * 0.6, z + lz * 0.12 + lx * w * 0.7, 0.6, k / 9, 0); gb.vertex(x + lx * 0.12 + lz * w * 0.7, h * 0.6, z + lz * 0.12 - lx * w * 0.7, 0.6, k / 9, 0); gb.vertex(x + lx * 0.3, h, z + lz * 0.3, 1, k / 9, 0); gb.tri(b, b + 1, b + 2); gb.tri(b + 1, b + 3, b + 2); gb.tri(b + 2, b + 3, b + 4); }
     this.grass = uploadMesh(gl, gb, [{ loc: 0, size: 3 }, { loc: 1, size: 3 }], [{ loc: 4, size: 4 }, { loc: 5, size: 4 }]); this.pebble = uploadMesh(gl, M.buildRockShape(1), PROP_ATTR, PROP_INST);
+  }
+  /** stores in the yard, the legs of the lamps, the radio mast: set out afresh for each mission */
+  private stores!: { crate: InstanceData; pole: InstanceData }; private furnished: unknown = null;
+  private furnish(m: Compound) {
+    const t = this.world.terrain, { crate, pole } = this.stores; crate.reset(); pole.reset(); this.furnished = m;
+    const put = (d: InstanceData, ...v: number[]) => { const o = d.push(); d.arr.set(v.length < 10 ? [...v, 1, 1, 1] : v, o); };
+    const G = (x: number, z: number) => t.heightAt(x, z);
+    for (const c of m.crates) for (let k = 0; k < 4; k++) { const a = (k % 2) * 1.15 - 0.5, up = k > 2 ? 0.5 : 0, b = k === 2 ? 0.75 : 0; const x = c.x + a * Math.cos(c.yaw) + b * Math.sin(c.yaw), z = c.z - a * Math.sin(c.yaw) + b * Math.cos(c.yaw); put(crate, x, G(x, z) + up, z, c.yaw + k * 0.06, 1.05, 0.5, 0.6, 0.85 + k * 0.08, 0.85 + k * 0.08, 0.85); }
+    for (const l of m.lamps) if (!l.fire) put(pole, l.x, G(l.x, l.z), l.z, 0, 0.06, l.up + 0.05, 0.06); 
+    put(pole, m.mast.x, G(m.mast.x, m.mast.z), m.mast.z, 0, 0.07, 9.5, 0.07); for (const [a, h] of [[0.4, 8.8], [0.7, 7.9], [1, 7]]) put(pole, m.mast.x, G(m.mast.x, m.mast.z) + h, m.mast.z, 0.5, a * 1.6, 0.035, 0.035);
+    put(crate, m.mast.x + 0.2, G(m.mast.x, m.mast.z), m.mast.z + 0.9, 0.1, 0.9, 0.62, 0.55, 0.7, 0.7, 0.8); put(pole, m.flag.x, G(m.flag.x, m.flag.z), m.flag.z, 0, 0.06, 6.2, 0.06);
   }
   /** grass and loose stones round the eye, always the same ones in the same places. Worked out a square at a time and kept, so a few steps cost
    * little; the shader raises each tuft from nothing as he comes near, so none springs up. Further off they stand thinner and broader */
@@ -375,7 +381,7 @@ export class Renderer {
     }
   }
 
-  private boxProps!: { house: InstanceData; wall: InstanceData; sangar: InstanceData; rubble: InstanceData };
+  private boxProps!: { house: InstanceData; wall: InstanceData; sangar: InstanceData; rubble: InstanceData; tent: InstanceData };
   private boxVer = -1;
   /** walls, houses, sangars and rubble heaps: refilled whenever a structure is breached or brought down */
   private fillBoxes() {
@@ -392,6 +398,7 @@ export class Renderer {
       for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) y = Math.min(y, t.heightAt(b.x + ox * b.w / 2 * Math.cos(b.yaw), b.z + oz * b.d / 2));
       const v = 0.92 + ((b.x * 7 + b.z * 13) % 10) / 100;
       if (b.kind === 'house' || b.kind === 'tower') put(P.house, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, v, v, v);
+      else if (b.kind === 'tent') put(P.tent, b.x, y - 0.05, b.z, b.yaw, b.w, b.h, b.d, 0.62 * v, 0.6 * v, 0.48 * v);
       else if (b.brick && b.kind === 'wall') put(P.wall, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, 0.93, 0.87, 0.92);
       else if (b.kind === 'wall') put(P.wall, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, v, v * 0.98, v * 0.95);
       else if (b.kind === 'rubble') {
@@ -684,7 +691,7 @@ export class Renderer {
   }
   /** `aim`: the ground looked at through a glass, where the wide shadow map is laid; `v`: how the picture is finished */
   render(cam: Eye, w: Game, v: View, aim: { x: number; z: number } | null, dt: number) {
-    const gl = this.gl, t = this.world.terrain; this.clock += dt; if (t.version !== this.boxVer) this.fillBoxes(); this.stats.propTris = this.stats.limbTris = 0;
+    const gl = this.gl, t = this.world.terrain; this.clock += dt; if (t.version !== this.boxVer) this.fillBoxes(); if (w.map !== this.furnished) this.furnish(w.map); this.stats.propTris = this.stats.limbTris = 0;
     const dpr = (this.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)) * this.sharp, cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr)), ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
     if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
     const e = w.me.eye(); this.gust = w.windAt({ x: e.x, y: e.y + 2, z: e.z }); this.view.px = cam.proj[5] * ch / 2 * 1.9;

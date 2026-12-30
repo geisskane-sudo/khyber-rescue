@@ -1,6 +1,7 @@
 // Start-up, the controls, and the loop that ties the operation, the picture and the sound together.
-import { buildCompound } from './map/compound';
+import { buildCompound, type Compound } from './map/compound';
 import { World, STEP, type Setup } from './sim/world';
+import { drawPlan } from './sim/plan';
 import type { Stance } from './sim/man';
 import { aimDir, dope, WEAPONS } from './sim/ballistics';
 import { Renderer } from './render/renderer';
@@ -14,19 +15,19 @@ import { clamp, lerp } from './core/math';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
 const st = load(), sound = new Sound(); sound.volume = st.volume;
-let world: World, ren: Renderer, hud: Hud, paper: PaperMap; const eye = new Eye(), keys = new Set<string>();
+let base: Compound, now: Setup; let world: World, ren: Renderer, hud: Hud, paper: PaperMap; const eye = new Eye(), keys = new Set<string>();
 const isTouch = () => document.documentElement.classList.contains('touch');
 let mode: 'load' | 'menu' | 'play' | 'pause' | 'end' = 'load', nv = false, glass = false, fire = false, aim = false, locked = false, mag = { rifle: 8, carbine: 2, glass: 12 }, mouse = { x: 0.5, y: 0.5 }, adsK = 0;
 const thumb = { x: 0, y: 0, run: false }; let steady = false, more = false;
 
 function begin(setup: Setup) {
-  world = new World(setup, world?.map); hud.reset(); paper.drop = world.drop; paper.clear(); nv = setup.light === 'night'; glass = false; aim = false; fire = false; keys.clear(); mode = 'play'; paper.open = false;
-  for (const i of ['menu', 'pause', 'end', 'map', 'card']) show(i, false); show('play', true); show('touch', isTouch()); thumb.x = thumb.y = 0; steady = more = false; sound.start(); sound.hush(false); grab();
+  now = setup; world = new World(setup, base); hud.reset(); paper.drop = world.drop; paper.clear(); nv = setup.light === 'night'; glass = false; aim = false; fire = false; keys.clear(); mode = 'play'; paper.open = false;
+  for (const i of ['menu', 'pause', 'end', 'map', 'card', 'orders']) show(i, false); show('play', true); show('touch', isTouch()); thumb.x = thumb.y = 0; steady = more = false; sound.start(); sound.hush(false); grab();
   world.say('', isTouch() ? 'You are on the ground. Your men are with you. Open the map and take a bearing.' : 'You are on the ground and your men are with you. Press M for the map, G for the compass.', 'info');
 }
 const cv = $<HTMLCanvasElement>('gl');
 function grab() { if (mode !== 'play' || paper.open || isTouch()) return; try { const p = cv.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}); } catch { /* the frame may not allow it: the mouse still turns the head */ } }
-document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === cv; if (was && !locked && mode === 'play' && !paper.open) pause(true); });
+document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === cv; if (locked && mode !== 'play') { document.exitPointerLock(); return; } /* asked for just before a pause */ if (was && !locked && mode === 'play' && !paper.open) pause(true); });
 function pause(on: boolean) { if (on && mode === 'play') { mode = 'pause'; show('pause', true); show('touch', false); if (locked) document.exitPointerLock(); sound.hush(true); keys.clear(); fire = false; } else if (!on && mode === 'pause') { mode = 'play'; show('pause', false); show('touch', isTouch()); sound.hush(false); grab(); } }
 function toggleMap() { paper.open = !paper.open; show('map', paper.open); show('touch', isTouch() && !paper.open); if (paper.open) { if (locked) document.exitPointerLock(); fire = false; aim = false; paper.paint(); } else grab(); }
 
@@ -97,10 +98,24 @@ function frame(now: number) {
 }
 function finish() {
   mode = 'end'; if (locked) document.exitPointerLock(); const w = world, r = w.result!, s = w.stats; show('end', true); show('play', false); show('touch', false); show('map', false); paper.open = false; endT = 0;
+  $('again').textContent = now.plan ? 'Try this one again' : 'Go again'; show('new', !!now.plan);
   $('end-h').textContent = r.won ? 'Mission done' : 'Mission failed'; $('end-t').textContent = r.text;
-  $('end-s').innerHTML = [['Time', `${Math.floor(w.time / 60)} min ${Math.round(w.time % 60)} s`], ['Shots fired', String(s.shots)], ['Hits', String(s.hits)], ['Longest hit', s.longest ? `${Math.round(s.longest)} m` : 'none'], ['Alarm', w.alarmT < 0 ? 'never raised' : `after ${Math.floor(w.alarmT / 60)} min ${Math.round(w.alarmT % 60)} s`]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+  $('end-s').innerHTML = [['Time', `${Math.floor(w.time / 60)} min ${Math.round(w.time % 60)} s`], ['Shots fired', String(s.shots)], ['Hits', String(s.hits)], ['Longest hit', s.longest ? `${Math.round(s.longest)} m` : 'none'], ['Alarm', w.alarmT < 0 ? 'never raised' : `after ${Math.floor(w.alarmT / 60)} min ${Math.round(w.alarmT % 60)} s`], ...(s.civilians ? [['Civilians killed', String(s.civilians)]] : [])].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 }
-function menu() { mode = 'menu'; for (const i of ['pause', 'end', 'play', 'map', 'card', 'touch']) show(i, false); paper.open = false; show('menu', true); sound.hush(true); world = new World({ drop: st.drop, light: st.light, seed: 4 }, world.map); }
+function menu() { mode = 'menu'; for (const i of ['pause', 'end', 'play', 'map', 'card', 'touch', 'orders']) show(i, false); paper.open = false; show('menu', true); sound.hush(true); world = quiet(); }
+/** the fort, going about its business behind the menu */
+const quiet = () => new World({ drop: st.drop, light: st.light === 'any' ? 'night' : st.light, seed: 4 }, base);
+const roll = () => (Date.now() ^ Math.random() * 1e9) >>> 0, light = (): Setup['light'] => st.light === 'any' ? (['night', 'dawn', 'day'] as const)[Math.floor(Math.random() * 3)] : st.light;
+const LIGHT = { night: 'Night', dawn: 'First light', day: 'Day' };
+/** draw a mission and read out the orders for it */
+function orders() {
+  if (mode !== 'menu') menu(); show('menu', false); show('orders', true); show('set-off', false); $('orders-b').innerHTML = '<p>Drawing up your orders</p>';
+  setTimeout(() => {
+    if (mode !== 'menu') return; const seed = roll();
+    try { const plan = drawPlan({ map: base, space: world.space, pf: world.pf }, seed, st.place); now = { drop: 0, light: light(), seed, plan }; $('orders-b').innerHTML = `<p class="needs-light">${LIGHT[now.light]}</p>` + plan.brief.map(b => `<h3>${b.h}</h3><p>${b.t}</p>`).join(''); show('set-off', true); }
+    catch (e) { console.error(e); $('orders-b').innerHTML = '<p>No fair mission could be found this time. Draw another.</p>'; }
+  }, 40);
+}
 
 // ---- a touch screen: the left thumb walks, the right one looks, buttons do what the keys do ----
 const text = new Map<string, string>(), put = (id: string, s: string) => { if (text.get(id) !== s) { text.set(id, s); $(id).textContent = s; } };
@@ -141,10 +156,10 @@ function touches() {
 }
 function wire() {
   touches();
-  const pick = (name: 'drop' | 'light', v: string) => { if (name === 'drop') st.drop = +v; else st.light = v as typeof st.light; save(st); mark(); };
-  const mark = () => { document.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(st[b.dataset.pick as 'drop' | 'light'])))); $('drop-t').textContent = world.map.drops[st.drop].text; if (mode === 'menu') world.setup.light = st.light; };
+  const pick = (name: 'drop' | 'light' | 'mission' | 'place', v: string) => { if (name === 'drop') st.drop = +v; else (st as unknown as Record<string, string>)[name] = v; save(st); mark(); };
+  const mark = () => { document.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(st[b.dataset.pick as 'drop' | 'light' | 'mission' | 'place'])))); $('drop-t').textContent = base.drops[st.drop].text; show('for-random', st.mission === 'random'); show('for-fort', st.mission === 'fort'); if (mode === 'menu') world.setup.light = st.light === 'any' ? 'night' : st.light; };
   document.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(b => b.onclick = () => pick(b.dataset.pick as 'drop', b.dataset.v!)); mark();
-  const go = () => begin({ drop: st.drop, light: st.light, seed: (Date.now() ^ Math.random() * 1e9) >>> 0 }); $('go').onclick = go; $('again').onclick = go; $('restart').onclick = go; $('resume').onclick = () => pause(false); $('quit').onclick = menu; $('to-menu').onclick = menu; $('map-close').onclick = toggleMap; $('map-clear').onclick = () => paper.clear();
+  const go = () => st.mission === 'random' ? orders() : begin({ drop: st.drop, light: light(), seed: roll() }), again = () => now.plan ? begin(now) : begin({ ...now, seed: roll() }); $('go').onclick = go; $('again').onclick = again; $('restart').onclick = again; $('set-off').onclick = () => begin(now); $('another').onclick = orders; $('new').onclick = orders; $('orders-back').onclick = menu; $('resume').onclick = () => pause(false); $('quit').onclick = menu; $('to-menu').onclick = menu; $('map-close').onclick = toggleMap; $('map-clear').onclick = () => paper.clear();
   const sens = $<HTMLInputElement>('sens'), vol = $<HTMLInputElement>('vol'), q = $<HTMLSelectElement>('quality'), inv = $<HTMLInputElement>('invert'); sens.value = String(st.sens); vol.value = String(st.volume); q.value = st.quality; inv.checked = st.invert;
   sens.oninput = () => { st.sens = +sens.value; save(st); }; vol.oninput = () => { st.volume = +vol.value; sound.volume = st.volume; save(st); }; q.onchange = () => { st.quality = q.value as typeof st.quality; ren.setQuality(st.quality); save(st); }; inv.onchange = () => { st.invert = inv.checked; save(st); };
   $('card-rows').innerHTML = dope(WEAPONS.rifle).map(c => `<tr><td>${c.range}</td><td>${c.up.toFixed(1)}</td><td>${(c.wind * 4).toFixed(1)}</td><td>${c.time.toFixed(1)}</td></tr>`).join('');
@@ -153,7 +168,7 @@ function wire() {
 async function boot() {
   const note = (t: string) => { $('load-t').textContent = t; return new Promise(r => setTimeout(r, 30)); };
   try {
-    await note('Shaping the hills'); const map = buildCompound(); world = new World({ drop: st.drop, light: st.light, seed: 4 }, map);
+    await note('Shaping the hills'); const map = base = buildCompound(); world = quiet();
     await note('Lighting the valley'); ren = new Renderer(cv, map); ren.setQuality(st.quality);
     await note('Printing the map'); try { await Promise.race([document.fonts.load('600 20px "Saira Semi Condensed"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* the plain face will do */ } hud = new Hud($<HTMLCanvasElement>('hud')); paper = new PaperMap($<HTMLCanvasElement>('paper'), map, world.drop);
     wire(); show('loading', false); mode = 'menu'; show('menu', true); requestAnimationFrame(frame);

@@ -19,7 +19,7 @@ export class Puffs {
     }
     this.list = this.list.filter(p => p.t < p.life);
     // the fire in the yard: flames, and a column of smoke that shows which way the wind lies there
-    this.fireT += dt; const f = w.map.lamps.find(l => l.fire); if (f && this.fireT > 0.05) { this.fireT = 0; const y = this.t.heightAt(f.x, f.z); this.add({ x: f.x + (Math.random() - 0.5) * 0.4, y: y + 0.25, z: f.z + (Math.random() - 0.5) * 0.4, vy: 1.4, life: 0.35 + Math.random() * 0.25, s0: 0.5, s1: 0.12, r: 1, g: 0.55, b: 0.18, a: 0.75, glow: true, drift: 0.25 }); if (Math.random() < 0.3) this.add({ x: f.x, y: y + 1, z: f.z, vy: 2.6, life: 7 + Math.random() * 4, s0: 0.5, s1: 4.5, r: 0.6, g: 0.58, b: 0.56, a: 0.2 }); }
+    this.fireT += dt; if (this.fireT > 0.05) { this.fireT = 0; for (const f of w.map.lamps) if (f.fire) { const y = this.t.heightAt(f.x, f.z); this.add({ x: f.x + (Math.random() - 0.5) * 0.4, y: y + 0.25, z: f.z + (Math.random() - 0.5) * 0.4, vy: 1.4, life: 0.35 + Math.random() * 0.25, s0: 0.5, s1: 0.12, r: 1, g: 0.55, b: 0.18, a: 0.75, glow: true, drift: 0.25 }); if (Math.random() < 0.3) this.add({ x: f.x, y: y + 1, z: f.z, vy: 2.6, life: 7 + Math.random() * 4, s0: 0.5, s1: 4.5, r: 0.6, g: 0.58, b: 0.56, a: 0.2 }); } }
     // wisps of dust running over the ground, near you and where you look
     this.wispT += dt; const s = w.wind.speed; if (this.wispT > 2.2 / s) { this.wispT = 0; const me = w.me, near = Math.random() < 0.5, x = (near ? me.x : look.x) + (Math.random() - 0.5) * 70, z = (near ? me.z : look.z) + (Math.random() - 0.5) * 70; if (this.t.inBounds(x, z, 4)) this.add({ x, y: this.t.heightAt(x, z) + 0.25, z, vy: 0.1, life: 3 + Math.random() * 2, s0: 0.5, s1: 3, r: 0.8, g: 0.7, b: 0.55, a: 0.05 + s * 0.012 }); }
   }

@@ -104,7 +104,7 @@ export function think(w: World, g: Man, dt: number) {
   g.sit = false; const see = b.sees, since = w.time - b.lastT, p = b.last; b.react -= dt;
   if (b.react > 0) { w.move(g, 0, 0, dt); g.stance = 1; if (p) turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 5); return; }
   if ((post.role === 'leader' || post.role === 'radio') && !see) { // to the lee of the house, or to the set
-    const yd = w.map.yard, h = post.role === 'radio' ? post.route[0] : { x: yd.x + (p && p.x < yd.x ? 14 : -11), z: yd.z + (p && p.z > yd.z ? -14 : 9) }; g.aim = false; g.stance = w.go(g, h.x, h.z, 3.6, dt, 1.2) ? 1 : 0;
+    const far = (q: P) => p ? Math.hypot(q.x - p.x, q.z - p.z) : 0, h = post.role === 'radio' ? post.route[0] : w.map.shelter.reduce((a, q) => far(q) > far(a) ? q : a); g.aim = false; g.stance = w.go(g, h.x, h.z, 3.6, dt, 1.2) ? 1 : 0;
     if (w.time - b.moodT > 150) { b.sure = 0; b.nerve = 0; mood(g, 'routine', w); } return;
   }
   g.aim = true;
