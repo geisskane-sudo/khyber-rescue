@@ -16,6 +16,7 @@ Files: `src/main.ts` (controls, loop, menus), `src/ui/hud.ts` (sights, compass, 
 
 ## Owner's decisions
 - 2026-12-30: plays on a Pixel 7a, held sideways, and only now and then: do not spend much time on the phone; the computer comes first. Look speed is fine. Buttons were "a bit obtrusive", so they are now fainter. Running with Shift made the view veer: not meant, a fault. The swing of the sights turned the whole view, up to 9 degrees when tired; it now comes on in full only with the sights up (`up` in `steer()`, `sim/world.ts`). Running needed too long a push, so it was shortened.
+- 2026-12-30: the screen must not say that the alarm has been raised, nor that more men are coming ("not realistic"). The shout and what the guards do are the only signs; the summary after the operation still gives the time.
 
 ## Known weak points
 - Upright on a phone is cramped.
@@ -25,6 +26,7 @@ Files: `src/main.ts` (controls, loop, menus), `src/ui/hud.ts` (sights, compass, 
 
 ## Next
 - For the rescue (proposed, not yet approved; see `mission.md`): one "use" key and touch button (doors, freeing, lifting), shown only when something is in reach; orders to more than one man.
+- Cuffs for civilians (owner's suggestion, 2026-12-30): a key and touch button, best the same "use" one, once the guards thread has civilians in the game. Animals come first there.
 
 ## Tests
 `tests/keys.mjs` and `tests/phone.mjs`, both after any change here.

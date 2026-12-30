@@ -293,8 +293,8 @@ export class World {
   }
 
   // ---- the mission ----
-  /** the alarm goes up all over the fort; the radio starts calling for help */
-  alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); this.say('', 'The alarm is up in the fort.', 'info'); }
+  /** the player is never told of it, only hears and sees what follows (owner's decision). The alarm goes up all over the fort; the radio starts calling for help */
+  alarm() { if (this.alarmT >= 0) return; this.alarmT = this.time; this.radioT = this.time; const y = this.map.yard; this.emit({ type: 'shout', x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z }); }
   private mission(dt: number) {
     const T = (id: Task['id']) => this.tasks.find(t => t.id === id)!, leader = this.guards[0], radio = this.guards[1];
     // eyes on the airmen: a magnified look held on them for two seconds by whichever man you are
@@ -303,10 +303,10 @@ export class World {
       this.confirmT = ok ? this.confirmT + dt : 0; if (this.confirmT > 2) { T('confirm').done = true; this.say(this.me.title, 'Eyes on both airmen, sitting against the house wall. They\'re alive.'); }
     }
     if (!leader.alive && !T('leader').done) { T('leader').done = true; this.say('', 'The commander is dead.', 'info'); }
-    if (!radio.alive && !T('radio').done) { T('radio').done = true; this.say('', this.alarmT >= 0 && !this.reinforced ? 'The radio operator is dead before he could raise help.' : 'The radio operator is dead.', 'info'); }
+    if (!radio.alive && !T('radio').done) { T('radio').done = true; this.say('', 'The radio operator is dead.', 'info'); }
     // help: ninety seconds on the radio brings six more men up from the north
     if (this.radioT >= 0 && radio.alive && !this.reinforced && this.time - this.radioT > 90) {
-      this.reinforced = true; this.say('', 'Headlights in the gorge: the radio has brought more men.', 'info'); const q = this.map.reinforce, last = this.guards.find(g => g.brain!.last)?.brain!.last ?? this.map.yard;
+      this.reinforced = true; const q = this.map.reinforce, last = this.guards.find(g => g.brain!.last)?.brain!.last ?? this.map.yard;
       for (let i = 0; i < 6; i++) { const p = this.pf.nearestPassable(q.x + (i % 3) * 3, q.z + Math.floor(i / 3) * 3, 'foot'), m = new Man('guard', 'Reinforcement', p.x, p.z, 'ak', { name: 'Reinforcement', role: 'patrol', route: [this.map.yard, p], wait: [10, 20] }); m.brain = new Brain(); m.brain.mood = 'search'; m.brain.moodT = this.time; m.brain.wary = true; m.brain.last = { ...last }; m.brain.lastT = this.time; m.y = this.space.walkY(m.x, m.z); this.guards.push(m); }
     }
     if (!this.squad.some(m => m.alive)) { this.end(false, 'All your men are dead. The airmen will have to wait for somebody else.'); return; }

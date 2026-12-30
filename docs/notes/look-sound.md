@@ -31,6 +31,7 @@ Files: `src/render/` and `src/ui/sound.ts`.
 - Put in the sounds he finds, a group at a time, with the made ones as the fallback. Keep them small: the page is one download.
 - Dogs, herds, farmers and vehicles will need figures here (`gear.ts`) once the missions want them.
 - For the rescue (proposed, not yet approved; see `mission.md`): rooms seen from inside, doors and their sounds, a man being carried; later a helicopter.
+- Nothing on the screen now tells of the alarm or of reinforcements, so they need to be noticed in the world: shouting in the fort, engines and headlights in the gorge.
 
 ## Tests
 `tests/look.mjs [names]` takes pictures to /tmp/kr. Look at them; there is no automatic check. `tests/close.mjs [port] [folder] [names]` takes close-ups in still poses and counts the triangles. On 2026-12-30, on high, with nobody close: 312,000 before for all the men and your own weapon, 182,000 after; with three guards at arm's length 316,000 before, 370,000 after.

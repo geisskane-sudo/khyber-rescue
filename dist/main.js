@@ -4113,14 +4113,13 @@ var World = class {
     if (s.order.kind === "follow") s.order = { ...s.order, kind: "hold", x: s.x, z: s.z };
   }
   // ---- the mission ----
-  /** the alarm goes up all over the fort; the radio starts calling for help */
+  /** the player is never told of it, only hears and sees what follows (owner's decision). The alarm goes up all over the fort; the radio starts calling for help */
   alarm() {
     if (this.alarmT >= 0) return;
     this.alarmT = this.time;
     this.radioT = this.time;
     const y = this.map.yard;
     this.emit({ type: "shout", x: y.x, y: this.space.y(y.x, y.z) + 1, z: y.z });
-    this.say("", "The alarm is up in the fort.", "info");
   }
   mission(dt) {
     const T = (id) => this.tasks.find((t) => t.id === id), leader = this.guards[0], radio = this.guards[1];
@@ -4142,11 +4141,10 @@ var World = class {
     }
     if (!radio.alive && !T("radio").done) {
       T("radio").done = true;
-      this.say("", this.alarmT >= 0 && !this.reinforced ? "The radio operator is dead before he could raise help." : "The radio operator is dead.", "info");
+      this.say("", "The radio operator is dead.", "info");
     }
     if (this.radioT >= 0 && radio.alive && !this.reinforced && this.time - this.radioT > 90) {
       this.reinforced = true;
-      this.say("", "Headlights in the gorge: the radio has brought more men.", "info");
       const q = this.map.reinforce, last2 = this.guards.find((g) => g.brain.last)?.brain.last ?? this.map.yard;
       for (let i = 0; i < 6; i++) {
         const p = this.pf.nearestPassable(q.x + i % 3 * 3, q.z + Math.floor(i / 3) * 3, "foot"), m = new Man("guard", "Reinforcement", p.x, p.z, "ak", { name: "Reinforcement", role: "patrol", route: [this.map.yard, p], wait: [10, 20] });
