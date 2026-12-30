@@ -9,6 +9,7 @@ import { SIGHT, aimDir, fly, solve, supersonic, zero, type P3, type Shot, type W
 import { Man, Brain, approach, type Stance } from './man';
 import { think, hear, raise } from './guards';
 import { mate } from './mate';
+import { note, peek, spot, type Foe } from './cover';
 
 export type Light = 'night' | 'dawn' | 'day';
 export interface Setup { drop: number; light: Light; seed: number }
@@ -54,6 +55,7 @@ export class World {
       { id: 'leader', text: 'Kill the band\'s commander', done: false }, { id: 'radio', text: 'Kill the radio operator', done: false },
       { id: 'out', text: `Bring all ${['no', 'one', 'two', 'three', 'four', 'five', 'six'][this.squad.length]} men out to ${this.drop.rvName}`, done: false }];
   }
+  /** the guards the squad knows of, where each was last seen */ foes = new Map<Man, Foe>(); private spotT = 0;
   get me() { return this.squad[this.who]; }
   /** the first of the squad with this work, living if there is one */
   man(role: Man['role']) { return this.squad.find(m => m.role === role && m.alive) ?? this.squad.find(m => m.role === role); }
@@ -74,7 +76,7 @@ export class World {
 
   step() {
     if (this.result) return;
-    const dt = STEP; this.time += dt; this.steer(dt);
+    const dt = STEP; this.time += dt; this.steer(dt); if (this.time > this.spotT) { this.spotT = this.time + 0.5; spot(this); }
     for (const m of this.squad) if (m !== this.me && m.alive) mate(this, m, dt);
     for (const g of this.guards) if (g.alive) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
@@ -129,7 +131,7 @@ export class World {
   swap() {
     const n = this.squad.length, o = this.me; let k = 1; while (k < n && !this.squad[(this.who + k) % n].alive) k++; if (k === n) return;
     o.aim = false; this.who = (this.who + k) % n; const m = this.me; this.order(o, 'hold'); if (this.to === m || !this.to?.alive) this.to = null;
-    m.path = []; m.closing = false; m.free = false; this.input.yaw = m.yaw; this.input.pitch = m.pitch; this.input.aim = false; this.request = null;
+    m.path = []; m.closing = false; m.cover = m.hunt = null; m.settle = false; m.free = false; this.input.yaw = m.yaw; this.input.pitch = m.pitch; this.input.aim = false; this.request = null;
   }
   command(kind: 'follow' | 'hold' | 'move', p?: P) {
     const l = this.ordered; if (!l.length) return;
@@ -139,7 +141,7 @@ export class World {
     this.say(l.length > 1 ? 'Squad' : l[0].title, kind === 'follow' ? 'On you.' : kind === 'hold' ? 'Holding here.' : 'Moving.');
   }
   order(m: Man, kind: 'follow' | 'hold' | 'move', p?: P) {
-    m.order = { kind, x: p?.x ?? m.x, z: p?.z ?? m.z, run: false, lead: this.me }; m.path = []; m.pathT = 0; m.closing = false; if (m.role === 'sniper') this.request = null;
+    m.order = { kind, x: p?.x ?? m.x, z: p?.z ?? m.z, run: false, lead: this.me }; m.path = []; m.pathT = 0; m.closing = false; m.cover = m.hunt = null; m.settle = false; m.peekT = -99; if (m.role === 'sniper') this.request = null;
   }
   /** free to fire, or not; a squad of mixed minds is all let loose first */
   loose() { const l = this.ordered; if (!l.length) return; const on = !l.every(m => m.free); for (const m of l) m.free = on; this.say(l.length > 1 ? 'Squad' : l[0].title, on ? 'Weapons free.' : 'Holding fire.'); }
@@ -226,7 +228,7 @@ export class World {
   /** a bullet goes close by: the snap of it warns men who heard no shot, but says little of where it came from */
   private whip(b: Bullet, m: Man, d: number) {
     if (supersonic(b) && (m === this.me || d < 25)) this.emit({ type: 'crack', x: m.x, y: m.y + 1.5, z: m.z, mine: m === this.me, k: 1 - d / 40 });
-    if (!b.by.squad) { if (m.squad && d < 4) m.suppressed = Math.min(1.5, m.suppressed + 0.35); return; }
+    if (!b.by.squad) { if (m.squad && d < 8) { note(this, b.by); m.dangerT = this.time; if (d < 4) m.suppressed = Math.min(1.5, m.suppressed + 0.35); } return; }
     if (m.role === 'guard' && supersonic(b) && d < 28) { m.brain!.nerve += d < 5 ? 1 : 0.4; if (d < 6) m.suppressed = Math.min(1.5, m.suppressed + 0.6); hear(this, m.x, m.z, 1, 0, 1, { x: b.ox, z: b.oz }); }
   }
   /** the spotter calls the fall of shot */
@@ -241,7 +243,7 @@ export class World {
   private saidT = 0; private later(text: string) { if (this.time - this.saidT > 0.5) { this.saidT = this.time; this.say('Spotter', text); } }
   private wound(m: Man, b: Bullet, part: string) {
     const v = Math.hypot(b.vx, b.vy, b.vz) / b.w.mv, dmg = b.w.damage * (0.55 + 0.45 * v) * (part === 'head' ? 4 : part === 'legs' ? 0.65 : m.squad ? 0.8 : 1.1);
-    const again = this.time - m.hitT < 5; m.hp -= dmg; m.hitT = this.time; m.fallYaw = Math.atan2(b.vx, b.vz); this.emit({ type: 'hurt', x: m.x, y: m.y + 1, z: m.z, mine: m === this.me });
+    const again = this.time - m.hitT < 5; m.hp -= dmg; m.hitT = m.dangerT = this.time; if (m.squad) note(this, b.by); m.fallYaw = Math.atan2(b.vx, b.vz); this.emit({ type: 'hurt', x: m.x, y: m.y + 1, z: m.z, mine: m === this.me });
     if (b.by.squad && m.role === 'guard') { this.stats.hits++; this.stats.longest = Math.max(this.stats.longest, Math.hypot(m.x - b.ox, m.z - b.oz)); }
     if (m.hp <= 0) this.kill(m, m.fallYaw); else { m.bleed += m.squad ? 0.9 : 2; if (m.role === 'guard') { m.suppressed = 1.5; m.brain!.track = 0; raise(this, m, b.by, 40); } else if (m !== this.me && !again) this.say(m.title, 'I\'m hit!'); }
   }
@@ -261,7 +263,7 @@ export class World {
     if (!sp?.alive) { this.say('', 'Your spotter is dead. Judge it by the reticle: a standing man is about 1.7 m tall.', 'info'); return; }
     if (m !== sp) {
       if (Math.hypot(sp.x - m.x, sp.z - m.z) > 20) { this.say('', 'Your spotter is too far away to work with you.', 'info'); return; }
-      if (this.sees(sp, { ...p, y: p.y + 0.3 }) < 0.08) { this.say('Spotter', 'I can\'t see that from here.'); return; }
+      const s = peek(this, sp, { ...p, y: p.y + 0.3 }, 0.08); if (s !== null) { sp.peekS = s; sp.peekT = this.time + 8; } else { this.say('Spotter', 'I can\'t see that from here.'); return; }
     }
     const from = m === sp && sn?.alive ? sn.eye() : e, gun = (sn ?? m).weapon, D = Math.hypot(p.x - from.x, p.z - from.z);
     const here = this.windAt(sp.eye()), there = this.windAt(p), err = 1 + this.rng.gauss() * 0.14, u = { x: (p.x - from.x) / D, z: (p.z - from.z) / D };
@@ -285,7 +287,7 @@ export class World {
     if (!this.call || this.time - this.call.t > 60) { this.say('Sniper', 'Give me a target first.'); return; }
     if (Math.hypot(s.x - this.me.x, s.z - this.me.z) > 20) { this.say('', 'Your sniper is too far away to work with you.', 'info'); return; }
     if (this.request) return; if (!s.mag) { this.reload(s); this.say('Sniper', 'Reloading.'); return; }
-    const p = this.call.man?.alive ? this.call.man.chest() : this.call.p; if (this.sees(s, { ...p, y: p.y + 0.2 }) < 0.08) { this.say('Sniper', 'No line to him from here.'); return; }
+    const p = this.call.man?.alive ? this.call.man.chest() : this.call.p; if (peek(this, s, { ...p, y: p.y + 0.2 }, 0.08) === null) { this.say('Sniper', 'No line to him from here.'); return; }
     this.say('Sniper', 'Sending.'); this.request = { call: this.call, t: this.time + 1.6 + this.rng.next() * 1.2 };
     if (s.order.kind === 'follow') s.order = { ...s.order, kind: 'hold', x: s.x, z: s.z };
   }

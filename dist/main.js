@@ -1446,25 +1446,25 @@ function addHomesteads(t, o) {
     if (built(pl.x, pl.z, 150)) continue;
     const yaw = pl.yaw + (rng.chance(0.5) ? 0 : Math.PI / 2) + rng.range(-0.05, 0.05);
     const w = rng.range(22, 34), d = rng.range(18, 28);
-    let spot = null;
-    for (let tries = 0; tries < 24 && !spot; tries++) {
+    let spot2 = null;
+    for (let tries = 0; tries < 24 && !spot2; tries++) {
       const a = rng.range(0, Math.PI * 2), r = rng.range(30, 80);
       const x = pl.x + Math.cos(a) * r, z = pl.z + Math.sin(a) * r;
-      if (freeRect(x, z, w, d, yaw)) spot = { x, z };
+      if (freeRect(x, z, w, d, yaw)) spot2 = { x, z };
     }
-    if (!spot) continue;
+    if (!spot2) continue;
     const empty = rng.chance(0.2);
-    yard(spot.x, spot.z, w, d, yaw, empty ? 0 : 1 + rng.int(0, 1), rng.int(0, 3));
+    yard(spot2.x, spot2.z, w, d, yaw, empty ? 0 : 1 + rng.int(0, 1), rng.int(0, 3));
     let R = Math.hypot(w, d) / 2;
     if (!empty && rng.chance(0.35)) {
       const w2 = rng.range(16, 24), c = Math.cos(yaw), s = Math.sin(yaw), off = w / 2 + w2 / 2;
-      const x2 = spot.x + off * c, z2 = spot.z - off * s;
+      const x2 = spot2.x + off * c, z2 = spot2.z - off * s;
       if (freeRect(x2 + 2 * c, z2 - 2 * s, w2 - 4, d - 2, yaw)) {
         yard(x2, z2, w2, d, yaw, rng.int(0, 1), rng.chance(0.5) ? 0 : 2);
         R += w2 * 0.6;
       }
     }
-    t.qalas.push({ x: spot.x, z: spot.z, r: R });
+    t.qalas.push({ x: spot2.x, z: spot2.z, r: R });
     n++;
   }
   if (n) clearClutter(t);
@@ -2108,7 +2108,7 @@ var PathFinder = class {
   }
   /** clear width (m) of the passage at (x,z) across the direction (dx,dz), measured on the route grid */
   passageWidth(x, z, dx, dz, m, max = 60) {
-    const px = -dz, pz = dx, open = (lat, along) => {
+    const px = -dz, pz = dx, open2 = (lat, along) => {
       const qx = x + px * lat + dx * along, qz = z + pz * lat + dz * along;
       return this.isPassable(qx, qz, m) && !this.t.highWallBetween(qx - dx * 3, qz - dz * 3, qx + dx * 3, qz + dz * 3);
     };
@@ -2117,15 +2117,15 @@ var PathFinder = class {
       let d = 0;
       while (d < max / 2) {
         if (this.t.highWallBetween(x + px * sgn * d, z + pz * sgn * d, x + px * sgn * (d + 2), z + pz * sgn * (d + 2))) break;
-        if (open(sgn * (d + 2), 0)) {
+        if (open2(sgn * (d + 2), 0)) {
           d += 2;
           w += 2;
           continue;
         }
         let far = d + 2;
-        while (far < d + 26 && !open(sgn * (far + 2), 0)) far += 2;
+        while (far < d + 26 && !open2(sgn * (far + 2), 0)) far += 2;
         const mid = sgn * (d + far + 2) / 2;
-        if (far >= d + 26 || !open(sgn * (far + 6), 0) || !open(mid, 26) || !open(mid, -26)) break;
+        if (far >= d + 26 || !open2(sgn * (far + 6), 0) || !open2(mid, 26) || !open2(mid, -26)) break;
         d = far;
       }
     }
@@ -2686,6 +2686,14 @@ var Man = class {
     /** the way he last walked; on his way to his place behind the man he follows */
     this.way = 0;
     this.closing = false;
+    /** cover: the place he has chosen, his search for one, when he last knew he was in danger, how high he puts his head up and until when */
+    this.cover = null;
+    this.hunt = null;
+    this.dangerT = -99;
+    this.settle = false;
+    this.peekS = 1;
+    this.peekT = -99;
+    this.popT = 0;
     /** elevation and windage set on the sight, rad; which way it is zoomed */
     this.dialUp = 0;
     this.dialRight = 0;
@@ -3186,10 +3194,123 @@ function solveCache(g, d) {
   return v;
 }
 
+// src/sim/cover.ts
+var EYE = [1.64, 1.08, 0.42];
+var TOP = [1.75, 1.2, 0.42];
+function note(w, g) {
+  if (g.role !== "guard") return;
+  const e = g.eye();
+  w.foes.set(g, { x: e.x, y: Math.max(e.y, g.y + g.perch + 1.6), z: e.z, t: w.time });
+}
+function spot(w) {
+  for (const [g, f] of w.foes) if (!g.alive || w.time - f.t > 90) w.foes.delete(g);
+  for (const m of w.squad) {
+    if (!m.alive) continue;
+    const e = m.eye();
+    for (const g of w.guards) {
+      if (!g.alive || Math.hypot(g.x - m.x, g.z - m.z) > 450) continue;
+      const c = g.chest(), v = w.space.sight(e.x, e.y, e.z, c.x, c.y + 0.2, c.z);
+      if (v < 0.15) continue;
+      note(w, g);
+      if (g.brain.mood === "alert" && Math.hypot(g.x - m.x, g.z - m.z) < 300) m.dangerT = w.time;
+    }
+  }
+}
+function peek(w, m, p, k = 0.15) {
+  const y = w.space.walkY(m.x, m.z);
+  for (const s of [2, 1, 0]) if (w.space.sight(m.x, y + EYE[s], m.z, p.x, p.y, p.z) > k) return s;
+  return null;
+}
+function threats(w, m) {
+  const l = [...w.foes].map(([g, f]) => ({ f, d: Math.hypot(f.x - m.x, f.z - m.z) * (g.brain.mood === "alert" || g.brain.mood === "search" ? 1 : 2) })).filter((q) => q.d < 500).sort((a, b) => a.d - b.d).slice(0, 5).map((q) => q.f);
+  const y = w.map.yard;
+  if (!l.length && Math.hypot(y.x - m.x, y.z - m.z) < 450) l.push({ x: y.x, y: w.space.y(y.x, y.z) + 1.6, z: y.z, t: w.time });
+  return l;
+}
+var open = (w, f, x, y, z) => !w.space.ray(f.x, f.y, f.z, x, y, z);
+function exposed(w, m, low) {
+  const y = w.space.walkY(m.x, m.z);
+  return threats(w, m).some((f) => open(w, f, m.x, y + TOP[low] - 0.1, m.z));
+}
+function seek(w, m, c, r) {
+  const at2 = [{ x: m.x, z: m.z }];
+  for (let d = 2; d <= r; d += 2) {
+    const n = Math.min(20, 6 + d);
+    for (let k = 0; k < n; k++) {
+      const a = (k + d * 0.13) / n * Math.PI * 2;
+      at2.push({ x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d });
+    }
+  }
+  m.hunt = { at: at2, i: 0, foes: threats(w, m), best: null, cost: 1e9 };
+  m.cover = null;
+}
+function hunt2(w, m) {
+  const h = m.hunt, S = w.space;
+  for (let n = 0; n < 12 && h.i < h.at.length; n++) {
+    const first = h.i === 0, p = { ...h.at[h.i++] }, way = Math.hypot(p.x - m.x, p.z - m.z);
+    if (way * 0.8 >= h.cost) continue;
+    if (!first) {
+      if (!w.map.terrain.inBounds(p.x, p.z, 5) || !w.pf.isPassable(p.x, p.z, "foot")) continue;
+      S.push(p, 0.4);
+    }
+    let cost = way;
+    for (const q of w.squad) if (q !== m && q.alive) {
+      const o = q.cover ?? q;
+      if (Math.hypot(o.x - p.x, o.z - p.z) < 1.8) cost += 12;
+    }
+    const y = S.walkY(p.x, p.z);
+    let crouched = 0, lying = 0;
+    for (const f2 of h.foes) if (open(w, f2, p.x, y + TOP[1] - 0.1, p.z)) {
+      crouched++;
+      if (open(w, f2, p.x, y + TOP[2] - 0.1, p.z)) lying++;
+    }
+    cost += crouched ? 7 + lying * 14 : 0;
+    if (cost >= h.cost) continue;
+    const f = h.foes[0];
+    if (f && !open(w, f, p.x, y + EYE[0], p.z)) cost += m.role === "rifleman" ? 3 : 10;
+    if (cost >= h.cost) continue;
+    if (way > 4) {
+      if (!w.pf.connected(m.x, m.z, p.x, p.z, "foot")) continue;
+      let L = 0, q = m;
+      for (const s of [...w.pf.find(m.x, m.z, p.x, p.z, "foot"), p]) {
+        L += Math.hypot(s.x - q.x, s.z - q.z);
+        q = s;
+      }
+      if (L > way * 1.6 + 6) continue;
+    }
+    h.cost = cost;
+    h.best = { x: p.x, z: p.z, low: crouched ? 2 : 1, good: !lying, t: w.time };
+  }
+  if (h.i >= h.at.length) {
+    m.cover = h.best ?? { x: m.x, z: m.z, low: 2, good: false, t: w.time };
+    m.hunt = null;
+    m.path = [];
+    m.pathT = 0;
+  }
+}
+
 // src/sim/mate.ts
 var turn2 = (m, yaw, dt, k = 5) => {
   m.yaw += angleDiff(m.yaw, yaw) * Math.min(1, dt * k);
 };
+function shelter2(w, m, dt) {
+  if (m.hunt) {
+    hunt2(w, m);
+    w.move(m, 0, 0, dt);
+    if (!m.stance) m.stance = 1;
+    return true;
+  }
+  const c = m.cover;
+  if (!c) return false;
+  const d = Math.hypot(c.x - m.x, c.z - m.z);
+  if (d > 0.7 && m.closing) {
+    m.stance = d > 1.3 ? 0 : 1;
+    if (w.go(m, c.x, c.z, m.stance ? 1.8 : 4.4, dt, 0.6)) m.closing = false;
+    return true;
+  }
+  m.closing = false;
+  return false;
+}
 function mate(w, m, dt) {
   const o = m.order;
   m.aim = false;
@@ -3197,7 +3318,7 @@ function mate(w, m, dt) {
     w.move(m, 0, 0, dt);
     return;
   }
-  if (m.bleed && w.time - m.hitT > 2) {
+  if (m.bleed && w.time - m.hitT > 2 && (!m.hunt && !(m.cover && m.closing) || w.time - m.hitT > 8)) {
     w.bandage(m);
     return;
   }
@@ -3206,10 +3327,12 @@ function mate(w, m, dt) {
   if (r && m.role === "sniper") {
     w.move(m, 0, 0, dt);
     m.aim = true;
+    const up = peek(w, m, r.call.man?.alive ? r.call.man.chest() : r.call.p, 0.08);
+    if (up !== null && up < m.stance) m.stance = up;
     const p = r.call.man?.alive ? r.call.man.chest() : r.call.p, e = m.eye();
     turn2(m, Math.atan2(p.x - e.x, p.z - e.z), dt, 6);
     m.pitch = Math.atan2(p.y - e.y, Math.hypot(p.x - e.x, p.z - e.z));
-    if (w.time >= r.t && m.aimK > 0.95 && w.ready(m)) {
+    if (w.time >= r.t && m.aimK > 0.95 && Math.abs(m.low - m.stance) < 0.1 && w.ready(m)) {
       const er = m.low > 1.6 ? 12e-5 : m.low > 0.6 ? 5e-4 : 11e-4;
       m.dialUp = r.call.up / 1e3;
       m.dialRight = r.call.wind / 1e3;
@@ -3219,25 +3342,53 @@ function mate(w, m, dt) {
     }
     return;
   }
-  const hot = m.free || w.time - m.hitT < 12 || m.suppressed > 0.4;
+  const lead = o.kind === "follow" ? o.lead ?? w.me : null, off = lead ? Math.hypot(lead.x - m.x, lead.z - m.z) : 0, leave = o.kind === "move" || !!lead && (off > 20 || off > 9 && lead.speed > 0.3), danger = w.time - m.dangerT < 10;
+  if (leave) {
+    if (m.cover || m.hunt) {
+      m.cover = m.hunt = null;
+      m.closing = !!lead;
+    }
+  } else {
+    if (lead && m.cover && w.time - m.dangerT > 14) {
+      m.cover = null;
+      m.closing = false;
+    }
+    const again = m.cover && !m.closing && w.time - m.cover.t > 4 && w.time - m.dangerT < 1 && exposed(w, m, m.cover.low);
+    if (!m.hunt && (m.settle || danger && (!m.cover || again))) {
+      const c = o.kind === "hold" ? o : m;
+      seek(w, m, { x: c.x, z: c.z }, m.settle && !danger ? 8 : 14);
+      m.settle = false;
+      m.closing = true;
+    }
+    if (shelter2(w, m, dt)) return;
+  }
+  const hot = !(leave && (o.kind === "move" || off > 20)) && (m.free || w.time - m.hitT < 12 || m.suppressed > 0.4 || !!m.cover && danger);
   if (hot) {
     const e = m.eye();
-    let foe = null, bd = m.role === "sniper" ? 900 : 330;
+    let foe = null, up = 1, bd = m.role === "sniper" ? 900 : 330;
     for (const g of w.guards) {
       if (!g.alive || !m.free && g.brain.mood !== "alert") continue;
       const c = g.chest(), d = Math.hypot(g.x - m.x, g.z - m.z);
-      if (d < bd && w.space.sight(e.x, e.y, e.z, c.x, c.y + 0.2, c.z) > 0.15) {
+      if (d >= bd) continue;
+      const s = m.cover ? peek(w, m, { ...c, y: c.y + 0.2 }) : w.space.sight(e.x, e.y, e.z, c.x, c.y + 0.2, c.z) > 0.15 ? m.stance || 1 : null;
+      if (s !== null) {
         bd = d;
         foe = g;
+        up = s;
       }
+    }
+    if (foe && m.cover && up < m.cover.low) {
+      if (w.time > m.popT + 5.5) m.popT = w.time + w.rng.next() * 0.8;
+      const t = w.time - m.popT;
+      if (t < 0 || t > 3 || m.suppressed > 0.9 || m.reloadT || !m.mag) foe = null;
     }
     if (foe) {
       const p = foe.chest();
       w.move(m, 0, 0, dt);
       m.aim = true;
-      if (m.stance === 0) m.stance = 1;
+      m.stance = up;
       turn2(m, Math.atan2(p.x - e.x, p.z - e.z), dt, 7);
-      if (w.ready(m) && m.aimK > 0.95 && w.time - m.shotT > (m.role === "sniper" ? 3.2 : 0.8 + bd / 250) && Math.abs(angleDiff(m.yaw, Math.atan2(p.x - e.x, p.z - e.z))) < 0.05) {
+      if (w.ready(m) && m.aimK > 0.95 && Math.abs(m.low - m.stance) < 0.15 && w.time - m.shotT > (m.role === "sniper" ? 3.2 : 0.8 + bd / 250) && Math.abs(angleDiff(m.yaw, Math.atan2(p.x - e.x, p.z - e.z))) < 0.05) {
         const s = solve(m.weapon, e, p, null), er = m.role === "sniper" ? 7e-4 : 24e-4;
         w.fire(m, Math.atan2(p.x - e.x, p.z - e.z) + w.rng.gauss() * er, Math.atan2(p.y - e.y, Math.hypot(p.x - e.x, p.z - e.z)) + s.up + w.rng.gauss() * er, { man: foe, p }, true);
       }
@@ -3245,6 +3396,16 @@ function mate(w, m, dt) {
     }
   }
   m.pitch *= 1 - Math.min(1, dt * 2);
+  if (m.cover) {
+    w.move(m, 0, 0, dt);
+    m.stance = w.time < m.peekT ? Math.min(m.peekS, m.cover.low) : m.cover.low;
+    return;
+  }
+  if (!leave && w.time < m.peekT && m.peekS < m.stance) {
+    w.move(m, 0, 0, dt);
+    m.stance = m.peekS;
+    return;
+  }
   if (o.kind === "follow") {
     const you = o.lead ?? w.me;
     if (!you.alive || you === m) {
@@ -3265,11 +3426,12 @@ function mate(w, m, dt) {
       if (you.speed < 0.3) turn2(m, you.yaw, dt, 1.5);
     }
   } else if (o.kind === "move") {
-    m.stance = m.stance === 2 ? 1 : m.stance;
-    if (w.go(m, o.x, o.z, m.stance ? 1.5 : 2.4, dt, 0.9)) {
+    m.stance = danger ? 0 : m.stance === 2 ? 1 : m.stance;
+    if (w.go(m, o.x, o.z, danger ? 4.4 : m.stance ? 1.5 : 2.4, dt, 0.9)) {
       m.order = { ...o, kind: "hold" };
       w.say(m.title, "In position.");
       m.stance = 2;
+      m.settle = true;
     }
   } else w.move(m, 0, 0, dt);
 }
@@ -3301,6 +3463,9 @@ var World = class {
     this.held = false;
     this.confirmT = 0;
     this.optic = null;
+    /** the guards the squad knows of, where each was last seen */
+    this.foes = /* @__PURE__ */ new Map();
+    this.spotT = 0;
     /** who your orders go to: one man, or null for everyone */
     this.to = null;
     this.saidT = 0;
@@ -3405,6 +3570,10 @@ var World = class {
     const dt = STEP;
     this.time += dt;
     this.steer(dt);
+    if (this.time > this.spotT) {
+      this.spotT = this.time + 0.5;
+      spot(this);
+    }
     for (const m of this.squad) if (m !== this.me && m.alive) mate(this, m, dt);
     for (const g of this.guards) if (g.alive) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
@@ -3508,6 +3677,8 @@ var World = class {
     if (this.to === m || !this.to?.alive) this.to = null;
     m.path = [];
     m.closing = false;
+    m.cover = m.hunt = null;
+    m.settle = false;
     m.free = false;
     this.input.yaw = m.yaw;
     this.input.pitch = m.pitch;
@@ -3529,6 +3700,9 @@ var World = class {
     m.path = [];
     m.pathT = 0;
     m.closing = false;
+    m.cover = m.hunt = null;
+    m.settle = false;
+    m.peekT = -99;
     if (m.role === "sniper") this.request = null;
   }
   /** free to fire, or not; a squad of mixed minds is all let loose first */
@@ -3771,7 +3945,11 @@ var World = class {
   whip(b, m, d) {
     if (supersonic(b) && (m === this.me || d < 25)) this.emit({ type: "crack", x: m.x, y: m.y + 1.5, z: m.z, mine: m === this.me, k: 1 - d / 40 });
     if (!b.by.squad) {
-      if (m.squad && d < 4) m.suppressed = Math.min(1.5, m.suppressed + 0.35);
+      if (m.squad && d < 8) {
+        note(this, b.by);
+        m.dangerT = this.time;
+        if (d < 4) m.suppressed = Math.min(1.5, m.suppressed + 0.35);
+      }
       return;
     }
     if (m.role === "guard" && supersonic(b) && d < 28) {
@@ -3804,7 +3982,8 @@ var World = class {
     const v = Math.hypot(b.vx, b.vy, b.vz) / b.w.mv, dmg = b.w.damage * (0.55 + 0.45 * v) * (part === "head" ? 4 : part === "legs" ? 0.65 : m.squad ? 0.8 : 1.1);
     const again = this.time - m.hitT < 5;
     m.hp -= dmg;
-    m.hitT = this.time;
+    m.hitT = m.dangerT = this.time;
+    if (m.squad) note(this, b.by);
     m.fallYaw = Math.atan2(b.vx, b.vz);
     this.emit({ type: "hurt", x: m.x, y: m.y + 1, z: m.z, mine: m === this.me });
     if (b.by.squad && m.role === "guard") {
@@ -3863,7 +4042,11 @@ var World = class {
         this.say("", "Your spotter is too far away to work with you.", "info");
         return;
       }
-      if (this.sees(sp, { ...p, y: p.y + 0.3 }) < 0.08) {
+      const s2 = peek(this, sp, { ...p, y: p.y + 0.3 }, 0.08);
+      if (s2 !== null) {
+        sp.peekS = s2;
+        sp.peekT = this.time + 8;
+      } else {
         this.say("Spotter", "I can't see that from here.");
         return;
       }
@@ -3921,7 +4104,7 @@ var World = class {
       return;
     }
     const p = this.call.man?.alive ? this.call.man.chest() : this.call.p;
-    if (this.sees(s, { ...p, y: p.y + 0.2 }) < 0.08) {
+    if (peek(this, s, { ...p, y: p.y + 0.2 }, 0.08) === null) {
       this.say("Sniper", "No line to him from here.");
       return;
     }
@@ -5070,7 +5253,7 @@ var CROP_ATTR = [{ loc: 0, size: 3 }, { loc: 1, size: 3 }, { loc: 2, size: 4 }, 
 var CROP_INST = [{ loc: 4, size: 4 }, { loc: 5, size: 4 }, { loc: 6, size: 3 }];
 var CROP_N = 11;
 var TILE = 3;
-var TOP = 0;
+var TOP2 = 0;
 var SIDE = 1;
 var CARD2 = 2;
 var GREENS = [[0.36, 0.45, 0.22], [0.42, 0.49, 0.26], [0.31, 0.41, 0.2], [0.47, 0.52, 0.3], [0.39, 0.47, 0.27], [0.35, 0.43, 0.25]];
@@ -5093,7 +5276,7 @@ function buildCrops(t, snow) {
     for (let j = 0; j <= nv2; j++) for (let i = 0; i <= nu; i++) {
       const u = (i / nu * 2 - 1) * hu, v = (j / nv2 * 2 - 1) * hv, [x, z] = W(u, v), y = t.heightAt(x, z);
       const nx = (t.heightAt(x - 2, z) - t.heightAt(x + 2, z)) / 4, nz = (t.heightAt(x, z - 2) - t.heightAt(x, z + 2)) / 4, l = Math.hypot(nx, 1, nz);
-      mb.vertex(x, y + H, z, nx / l, 1 / l, nz / l, u + cu, v + cv2, H, kind + TOP, col[0], col[1], col[2]);
+      mb.vertex(x, y + H, z, nx / l, 1 / l, nz / l, u + cu, v + cv2, H, kind + TOP2, col[0], col[1], col[2]);
     }
     for (let j = 0; j < nv2; j++) for (let i = 0; i < nu; i++) {
       const a = base + j * (nu + 1) + i, b = a + nu + 1;
@@ -8217,18 +8400,18 @@ function wire() {
   });
 }
 async function boot() {
-  const note = (t) => {
+  const note2 = (t) => {
     $2("load-t").textContent = t;
     return new Promise((r) => setTimeout(r, 30));
   };
   try {
-    await note("Shaping the hills");
+    await note2("Shaping the hills");
     const map = buildCompound();
     world = new World({ drop: st.drop, light: st.light, seed: 4 }, map);
-    await note("Lighting the valley");
+    await note2("Lighting the valley");
     ren = new Renderer(cv, map);
     ren.setQuality(st.quality);
-    await note("Printing the map");
+    await note2("Printing the map");
     try {
       await Promise.race([document.fonts.load('600 20px "Saira Semi Condensed"'), new Promise((r) => setTimeout(r, 1500))]);
     } catch {

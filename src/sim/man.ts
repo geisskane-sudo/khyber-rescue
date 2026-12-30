@@ -1,6 +1,7 @@
 // One man: where he is, how he holds himself, what he carries, and the shapes a bullet can strike.
 import { WEAPONS, type P3, type Weapon } from './ballistics';
 import type { P, Post } from '../map/compound';
+import type { Cover, Hunt } from './cover';
 import { clamp, lerp } from '../core/math';
 
 export type Stance = 0 | 1 | 2; // standing, crouched, lying
@@ -28,6 +29,7 @@ export class Man {
   path: P[] = []; pathT = 0; stuckT = 0; vault: { t: number; x0: number; z0: number; x1: number; z1: number } | null = null;
   brain: Brain | null = null; order: Order = { kind: 'follow', x: 0, z: 0, run: false }; free = false; bandageT = 0; bandages = 2; steps = 0;
   /** the way he last walked; on his way to his place behind the man he follows */ way = 0; closing = false;
+  /** cover: the place he has chosen, his search for one, when he last knew he was in danger, how high he puts his head up and until when */ cover: Cover | null = null; hunt: Hunt | null = null; dangerT = -99; settle = false; peekS: Stance = 1; peekT = -99; popT = 0;
   /** elevation and windage set on the sight, rad; which way it is zoomed */ dialUp = 0; dialRight = 0; zoom = 0;
   constructor(public role: Role, public name: string, public x: number, public z: number, w: Weapon['id'], public post: Post | null = null) {
     this.weapon = WEAPONS[w]; this.mag = this.weapon.mag; this.spare = this.weapon.mags;
