@@ -13,8 +13,8 @@ Files: `src/sim/ballistics.ts`, `src/sim/wind.ts`, `src/sim/space.ts` (what a bu
 - Bullets do not go through anything or ricochet. No body armour.
 - The spotter's call is a full solution, so **Set to call** (V) takes much of the reckoning out of a shot.
 
-## Next (stage 3): the mortar, proposed 2026-12-30; not yet approved for building
-Owner, 2026-12-30: the mortar is **a team off the map, called by radio**, not one Hale carries.
+## Next (stage 3): the mortar, proposed 2026-12-30; building on hold
+Owner, 2026-12-30: the mortar is **a team off the map, called by radio**, not one Hale carries. **Do not build yet**: wait for the planning thread's plan for randomised missions, then check this against it.
 Full proposal: https://claude.ai/artifact/5SrEx6DMUVYcuztbq9AxPQ
 - Hale marks the target on the paper map, calls it, and corrects as seen from where he is ("right 50, add 100"); then three together. About 20 s to the first bomb, 30 s in the air. The first round is only as good as your map reading, and wind moves it about 35 m.
 - Not for use on the fort: nearly every guard inside is within 30 m of the airmen. For the reinforcements (arrive about 200 m from the fort, out of sight of both tested positions), men outside the walls, and smoke.
