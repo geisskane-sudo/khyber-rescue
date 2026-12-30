@@ -1,5 +1,5 @@
 # Guards
-Files: `src/sim/guards.ts`; dogs and goats in `src/sim/beasts.ts` (shapes in `src/render/beasts.ts`, places in `beasts` in `compound.ts`); their posts and routes are in `src/map/compound.ts` (`posts`); the alarm and reinforcements are in `src/sim/world.ts` (`alarm`, `mission`).
+Files: `src/sim/guards.ts`; the people of the place in `src/sim/folk.ts` (places in `folk` in `compound.ts`); dogs and goats in `src/sim/beasts.ts` (shapes in `src/render/beasts.ts`, places in `beasts` in `compound.ts`); their posts and routes are in `src/map/compound.ts` (`posts`); the alarm and reinforcements are in `src/sim/world.ts` (`alarm`, `mission`).
 
 **Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: they must be dangerous but fair: when the player dies he should see what he did wrong.
 
@@ -22,6 +22,9 @@ Files: `src/sim/guards.ts`; dogs and goats in `src/sim/beasts.ts` (shapes in `sr
 - Dogs (`sense`): nose up to 55 m when the wind blows from you to him, 9 m otherwise; ears 5 m crawling to 55 m running; eyes 20 m at night. Half roused he growls (heard only near by); roused he barks, and after four barks up to three guards within 130 m go to look (`drawn`). Never an alarm by itself. Now and then a dog barks at nothing.
 - Goats run from a man within 3.5 m (crawling) to 18 m (running); up to two guards within 70 m may look. Shots within 70 m stir both. Both can be shot.
 
+- People (`Civ`, by `temper`): 3 in 10 freeze, 3 run, 2 kick up a fuss (up to three guards within 120 m come to look), 2 let you be. They notice you to 20 m by night, 80 m by day. Once indoors, or left alone out of your sight, one may call the band (`CALLS`); then `tip` sends four men to search about there, 30 m out, and leaves all of them wary. Never the alarm, no reinforcements, and the player is not told. By night all but the goatherds are indoors, but a barking dog may bring one to his door.
+- `world.cuffable()` gives the man whose hands you could tie now (or null); `world.cuff()` starts it: three seconds, standing still. Pointing a weapon at a man within 14 m holds him still. A tied man found by a guard is freed and tells. `stats.civilians` and `stats.cuffed` count for the end.
+
 ## Known weak points
 - One guard at 10 m is still very deadly by day (about 3 s, standing).
 - They do not treat wounded or use torches. Nobody replaces a dead man at a kept post.
@@ -35,9 +38,11 @@ Files: `src/sim/guards.ts`; dogs and goats in `src/sim/beasts.ts` (shapes in `sr
 
 ## Next
 - Torches for night searches (needs Look and sound).
-- Civilians, then a pickup patrol (both approved, see decisions). Places come from the mission thread; the cuff key from Controls, which needs one function on the world saying whether a civilian is near enough to cuff and one that does it.
+- The pickup patrol (approved).
+- The mission thread: random places for the people, and how a killing counts at the end. Controls: the cuff key and button.
+- Nobody notices a dead civilian yet; squadmates cannot tie hands.
 - Nobody notices a dead dog yet.
 - For the rescue (proposed, not yet approved; see `mission.md`): being seen close up must be survivable; guards who use doors and rooms, and one who takes the pilot indoors at the alarm.
 
 ## Tests
-`tests/sim.ts` sections 1, 5, 7, 9, 11 and 13; `tests/play.ts` for the mission as a whole.
+`tests/sim.ts` sections 1, 5, 7, 9, 11, 13 and 14; `tests/play.ts` for the mission as a whole.

@@ -13,14 +13,14 @@ function wrapAngle(a) {
 }
 var angleDiff = (a, b) => wrapAngle(b - a);
 var mat4 = () => new Float32Array(16);
-function perspective(out, fovy, aspect, near, far) {
-  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+function perspective(out, fovy, aspect, near2, far) {
+  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near2 - far);
   out.fill(0);
   out[0] = f / aspect;
   out[5] = f;
-  out[10] = (far + near) * nf;
+  out[10] = (far + near2) * nf;
   out[11] = -1;
-  out[14] = 2 * far * near * nf;
+  out[14] = 2 * far * near2 * nf;
   return out;
 }
 function lookAt(out, ex, ey, ez, cx, cy, cz) {
@@ -382,7 +382,7 @@ var Terrain = class {
       const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
       return k * k * (3 - 2 * k);
     };
-    const face2 = [];
+    const face3 = [];
     for (let j = this.vz(z0); j <= this.vz(z1); j++) for (let i = this.vx(x0); i <= this.vx(x1); i++) {
       const x = this.minX + i * this.res, z = this.minZ + j * this.res;
       const u = (x - ax) * ux + (z - az) * uz, sd = (x - ax) * nx + (z - az) * nz;
@@ -390,9 +390,9 @@ var Terrain = class {
       const along = ss(-2, 18, u) * ss(L + 2, L - 18, u);
       const raise2 = sd < 2 ? h * Math.max(0, sd) / 2 : sd < shelf ? h : h * (1 - ss(shelf, reach, sd));
       this.heights[j * this.nx + i] += raise2 * along;
-      if (sd < 5 && along > 0.5) face2.push(j * this.nx + i);
+      if (sd < 5 && along > 0.5) face3.push(j * this.nx + i);
     }
-    for (const k of face2) {
+    for (const k of face3) {
       const x = this.minX + k % this.nx * this.res, z = this.minZ + Math.floor(k / this.nx) * this.res;
       if (this.slopeAt(x, z) > 1.4) this.sheer[k] = 1;
     }
@@ -662,12 +662,12 @@ function addRockFields(t, seed, amount = 1) {
     const idx = j * nx + i, g = t.ground[idx];
     if (NO_ROCK.has(g) || g === 2 /* Cliff */) continue;
     const x = t.minX + i * res, z = t.minZ + j * res, h = t.heights[idx];
-    let face2 = false;
-    for (let dj = -2; dj <= 2 && !face2; dj++) for (let di = -2; di <= 2 && !face2; di++) {
+    let face3 = false;
+    for (let dj = -2; dj <= 2 && !face3; dj++) for (let di = -2; di <= 2 && !face3; di++) {
       const k = (j + dj) * nx + i + di;
-      if ((t.ground[k] === 2 /* Cliff */ || t.sheer[k]) && t.heights[k] > h + 3) face2 = true;
+      if ((t.ground[k] === 2 /* Cliff */ || t.sheer[k]) && t.heights[k] > h + 3) face3 = true;
     }
-    if (face2 && t.slopeAt(x, z) < 0.9 && rng.chance(0.12 * amount)) {
+    if (face3 && t.slopeAt(x, z) < 0.9 && rng.chance(0.12 * amount)) {
       put2(x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.5, 2.2));
       continue;
     }
@@ -857,7 +857,7 @@ function carvePath(t, pts, hw, hs, blend = 4) {
   const H = hs ?? pts.map((p) => t.heightAt(p.x, p.z));
   const x0 = Math.min(...pts.map((p) => p.x)) - hw - blend - 2, x1 = Math.max(...pts.map((p) => p.x)) + hw + blend + 2;
   const z0 = Math.min(...pts.map((p) => p.z)) - hw - blend - 2, z1 = Math.max(...pts.map((p) => p.z)) + hw + blend + 2;
-  const cells = [], set = [];
+  const cells = [], set2 = [];
   for (let z = z0; z <= z1; z += t.res) for (let x = x0; x <= x1; x += t.res) {
     if (!t.inBounds(x, z, 1)) continue;
     let best = Infinity, target = 0;
@@ -871,10 +871,10 @@ function carvePath(t, pts, hw, hs, blend = 4) {
     const w = 1 - smoothstep(hw, hw + blend, best);
     if (w <= 0) continue;
     const idx = t.idxAt(x, z);
-    set.push([idx, target, w]);
+    set2.push([idx, target, w]);
     if (best <= hw) cells.push(idx);
   }
-  for (const [idx, target, w] of set) t.heights[idx] += (target - t.heights[idx]) * w;
+  for (const [idx, target, w] of set2) t.heights[idx] += (target - t.heights[idx]) * w;
   return cells;
 }
 var smax = (a, b, k) => {
@@ -1369,13 +1369,13 @@ function addRiverside(t, o) {
     if (g === 8 /* Water */ || g === 9 /* Ford */ || g === 3 /* Track */ || g === 5 /* Village */ || isPlot(g) || t.block[idx] > 0) continue;
     const h = t.heights[idx] - t.waterLevel;
     if (h < 0.3 || h > 2.7) continue;
-    let near = false;
-    for (let dj = -5; dj <= 5 && !near; dj++) for (let di = -5; di <= 5 && !near; di++) if (t.ground[(j + dj) * nx + i + di] === 8 /* Water */) near = true;
-    for (let dj = -8; dj <= 8 && near; dj += 2) for (let di = -8; di <= 8 && near; di += 2) {
+    let near2 = false;
+    for (let dj = -5; dj <= 5 && !near2; dj++) for (let di = -5; di <= 5 && !near2; di++) if (t.ground[(j + dj) * nx + i + di] === 8 /* Water */) near2 = true;
+    for (let dj = -8; dj <= 8 && near2; dj += 2) for (let di = -8; di <= 8 && near2; di += 2) {
       const q = t.ground[(j + dj) * nx + i + di];
-      if (q === 9 /* Ford */ || q === 3 /* Track */) near = false;
+      if (q === 9 /* Ford */ || q === 3 /* Track */) near2 = false;
     }
-    if (!near || !rng.chance(fbm(i * res / 70, j * res / 70, o.seed + 5, 2) > -0.08 ? 0.22 : 0.02)) continue;
+    if (!near2 || !rng.chance(fbm(i * res / 70, j * res / 70, o.seed + 5, 2) > -0.08 ? 0.22 : 0.02)) continue;
     const x = t.minX + i * res + rng.range(-1.5, 1.5), z = t.minZ + j * res + rng.range(-1.5, 1.5);
     const r = rng.range(2, 3.2);
     if (g === 6 /* Gravel */ ? !rng.chance(0.3) : rng.chance(0.3)) {
@@ -1710,7 +1710,7 @@ function buildKhyberMap(feat = DEFAULT_FEATURES) {
   t.addCliff(215, 260, 225, 110, 16);
   t.addCliff(-215, -40, -225, 150, 14);
   t.markSheer(1.05, (x, z) => z > -385 && z < -245 && x > FORT.x + 28 && x < valleyCenter(z) - 20);
-  const g0 = { x: trackX(-60), z: -60 }, tip = ridgePoint(0.12), gate = { x: FORT.x - 2, z: FORT.z + 24 };
+  const g0 = { x: trackX(-60), z: -60 }, tip2 = ridgePoint(0.12), gate = { x: FORT.x - 2, z: FORT.z + 24 };
   let fp = [{ x: -104, z: -193 }, { x: -150, z: -206 }, { x: -200, z: -216 }, { x: -250, z: -238 }, { x: -284, z: -262 }, { x: -291, z: -290 }, { x: -272, z: -308 }, { x: -246, z: -301 }, gate];
   for (let it = 0; it < 2; it++) fp = [fp[0], ...fp.slice(0, -1).flatMap((p, i) => {
     const q = fp[i + 1];
@@ -1721,7 +1721,7 @@ function buildKhyberMap(feat = DEFAULT_FEATURES) {
   const f0 = t.heightAt(fp[0].x, fp[0].z), fortPath = fp.map((p, i) => ({ ...p, h: f0 + (FORT_TOP - f0) * run[i] / run[run.length - 1] }));
   carvePath(t, fortPath, 4, fortPath.map((p) => p.h), 12);
   const paths = [
-    routeTrack(t, g0, tip, 0.3),
+    routeTrack(t, g0, tip2, 0.3),
     fortPath,
     routeTrack(t, { x: trackX(275), z: 275 }, { x: -270, z: 245 }, 0.26),
     routeTrack(t, { x: -270, z: 245 }, FLANK_COL, 0.28),
@@ -1916,6 +1916,15 @@ function buildCompound() {
       { kind: "dog", at: { x: -385, z: 172 }, n: 1, roam: 22 },
       { kind: "goats", at: { x: 325, z: -106 }, n: 9, roam: 16 },
       { kind: "dog", at: { x: 316, z: -98 }, n: 1, roam: 22 }
+    ],
+    // (first places, as for the animals; every door is in the south wall)
+    folk: [
+      { name: "A farmer", route: [{ x: 74, z: 120 }, { x: 40, z: 128 }, { x: 96, z: 84 }], home: { x: 67, z: 84.4 } },
+      { name: "An old man", route: [{ x: 41, z: 84 }], home: { x: 37, z: 81.9 } },
+      { name: "A boy's father", route: [{ x: 30, z: 40 }, { x: 14, z: 72 }, { x: -4, z: 60 }], home: { x: 12, z: 59.4 } },
+      { name: "A farmer", route: [{ x: -150, z: 62 }, { x: -118, z: 20 }, { x: -170, z: 60 }], home: { x: -159.4, z: 4.8 } },
+      { name: "A goatherd", route: [{ x: -388, z: 164 }] },
+      { name: "A goatherd", route: [{ x: 318, z: -101 }] }
     ],
     drops: [
       { name: "West", at: { x: -132, z: 276 }, rv: { x: -300, z: 250 }, rvName: "the bend of the side valley", text: "You come in on foot from the south-west, by the mouth of the side valley." },
@@ -2687,6 +2696,8 @@ var Man = class {
     this.stuckT = 0;
     this.vault = null;
     this.brain = null;
+    /** a man who lives here */
+    this.civ = null;
     this.order = { kind: "follow", x: 0, z: 0, run: false };
     this.free = false;
     this.bandageT = 0;
@@ -2712,7 +2723,7 @@ var Man = class {
     this.spare = this.weapon.mags;
   }
   get squad() {
-    return this.role !== "guard" && this.role !== "airman";
+    return this.role !== "guard" && this.role !== "airman" && this.role !== "civilian";
   }
   /** what he is called on the radio */
   get title() {
@@ -2770,7 +2781,7 @@ var mood = (g, m, w) => {
   }
 };
 var about = (w, p, e) => ({ x: p.x + w.rng.gauss() * e, z: p.z + w.rng.gauss() * e });
-function hear(w, x, z, far, near, weight, from) {
+function hear(w, x, z, far, near2, weight, from) {
   for (const g of w.guards) {
     if (!g.alive) continue;
     const b = g.brain, d = Math.hypot(g.x - x, g.z - z);
@@ -2783,11 +2794,11 @@ function hear(w, x, z, far, near, weight, from) {
       }
       continue;
     }
-    if (far > 100) b.nerve += near > d ? 1 : 0.35;
+    if (far > 100) b.nerve += near2 > d ? 1 : 0.35;
     const src = from ?? { x, z }, D2 = Math.hypot(src.x - g.x, src.z - g.z);
     if (b.mood === "alert") continue;
     if (far > 2 || from) {
-      b.last = about(w, { x: g.x + (src.x - g.x) * Math.min(1, 160 / Math.max(1, D2)), z: g.z + (src.z - g.z) * Math.min(1, 160 / Math.max(1, D2)) }, d < near ? 15 : 45);
+      b.last = about(w, { x: g.x + (src.x - g.x) * Math.min(1, 160 / Math.max(1, D2)), z: g.z + (src.z - g.z) * Math.min(1, 160 / Math.max(1, D2)) }, d < near2 ? 15 : 45);
       b.lastT = w.time;
     }
     if (b.nerve >= 1.9) raise(w, g, null, 60);
@@ -2798,8 +2809,8 @@ function hear(w, x, z, far, near, weight, from) {
   }
 }
 function drawn(w, x, z, far, chance, most) {
-  const near = w.guards.filter((g) => g.alive && g.brain.mood === "routine").map((g) => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter((o) => o.d < far).sort((a, b) => a.d - b.d);
-  for (const { g, d } of near) {
+  const near2 = w.guards.filter((g) => g.alive && g.brain.mood === "routine").map((g) => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter((o) => o.d < far).sort((a, b) => a.d - b.d);
+  for (const { g, d } of near2) {
     if (most <= 0) return;
     if (w.rng.next() > chance * (1 - 0.5 * d / far)) continue;
     const b = g.brain;
@@ -2807,6 +2818,18 @@ function drawn(w, x, z, far, chance, most) {
     b.lastT = w.time;
     mood(g, "suspicious", w);
     if (!g.post.keep) most--;
+  }
+}
+function tip(w, p) {
+  for (const g of w.guards) g.brain.wary = true;
+  const free = w.guards.filter((g) => g.alive && g.brain.mood === "routine" && !g.post.keep && g.post.role !== "leader" && g.post.role !== "radio").sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+  for (const g of free.slice(0, 4)) {
+    const b = g.brain;
+    g.sit = false;
+    b.last = about(w, p, 30);
+    b.lastT = w.time;
+    b.step = 0;
+    mood(g, "search", w);
   }
 }
 function raise(w, g, who, err) {
@@ -2826,7 +2849,7 @@ function shout(w, g) {
   g.brain.calledT = w.time;
   w.emit({ type: "shout", x: g.x, y: g.y + 1.6, z: g.z, k: 1 });
   const b = g.brain, f = w.map.yard;
-  let near = Math.hypot(g.x - f.x, g.z - f.z) < 130;
+  let near2 = Math.hypot(g.x - f.x, g.z - f.z) < 130;
   for (const o of w.guards) if (o !== g && o.alive && Math.hypot(o.x - g.x, o.z - g.z) < 130) {
     const c = o.brain;
     if (b.last && !c.sees && w.time - c.lastT > 5) {
@@ -2840,7 +2863,7 @@ function shout(w, g) {
       c.react = 0.8 + w.rng.next() * 1.5;
     }
   }
-  if (near) w.alarm();
+  if (near2) w.alarm();
 }
 function look(w, g, dt) {
   const b = g.brain, e = g.eye(), base = SIGHT2[w.setup.light] * (b.mood === "alert" ? 1.7 : b.mood === "routine" ? b.wary ? 1.15 : 1 : 1.3) * (g.perch ? 1.25 : 1);
@@ -3683,6 +3706,278 @@ function startle(w, x, z, far) {
   }
 }
 
+// src/sim/folk.ts
+var CALLS = { freeze: 0.2, run: 0.45, fuss: 0.6, calm: 0.05 };
+var Civ = class {
+  constructor(temper, route2, home) {
+    this.temper = temper;
+    this.route = route2;
+    this.home = home;
+    this.leg = 0;
+    this.waitT = 5;
+    this.thinkT = 0;
+    this.sure = 0;
+    /** what he is about: his work, staring at something, or what he does once he knows */
+    this.does = "work";
+    this.doesT = 0;
+    /** where he last saw you, and the place he makes for */
+    this.saw = null;
+    this.goal = null;
+    this.voiceT = 0;
+    this.told = false;
+    this.callT = -1;
+    this.inside = false;
+    this.asleep = false;
+    this.cuffed = false;
+    this.hands = 0;
+    this.awayT = 0;
+    this.stirred = false;
+    /** shot by the squad */
+    this.hurt = false;
+  }
+};
+var near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+var face = (m, p, dt, k = 4) => {
+  m.yaw += angleDiff(m.yaw, Math.atan2(p.x - m.x, p.z - m.z)) * Math.min(1, dt * k);
+};
+var set = (w, m, d) => {
+  const c = m.civ;
+  c.does = d;
+  c.doesT = w.time;
+  c.goal = null;
+  m.path = [];
+  m.sit = false;
+  c.asleep = false;
+};
+function settle2(w) {
+  const night = w.setup.light === "night", T = ["freeze", "freeze", "freeze", "run", "run", "run", "fuss", "fuss", "calm", "calm"];
+  return w.map.folk.map((f) => {
+    const a = w.pf.nearestPassable(f.route[0].x, f.route[0].z, "foot"), m = new Man("civilian", f.name, a.x, a.z, "carbine");
+    m.mag = m.spare = 0;
+    m.yaw = w.wild.next() * 6.283;
+    m.y = w.space.walkY(m.x, m.z);
+    m.civ = new Civ(T[Math.floor(w.wild.next() * T.length)], f.route, f.home ?? null);
+    m.civ.waitT = w.wild.range(5, 40);
+    if (night) {
+      if (f.home) {
+        m.civ.inside = true;
+        m.x = f.home.x;
+        m.z = f.home.z;
+      } else {
+        m.civ.asleep = true;
+        m.sit = true;
+      }
+    }
+    return m;
+  });
+}
+var watched = (w, m) => w.squad.some((q) => q.alive && near(q, m) < 150 && w.sees(q, m.chest()) > 0.2);
+function look2(w, m, dt) {
+  const c = m.civ, e = m.eye(), base = c.asleep ? 0 : w.setup.light === "night" ? 20 : w.setup.light === "dawn" ? 50 : 80;
+  let best = 0;
+  for (const q of w.squad) {
+    if (!q.alive) continue;
+    const d = near(q, m), ear = q.speed < 0.2 ? 0 : (q.speed > 3 ? 30 : q.low > 1.5 ? 2 : q.low > 0.5 ? 4 : 9) * (c.asleep ? 0.6 : 1);
+    if (d < ear) {
+      best = Math.max(best, 0.4);
+      c.saw = { x: q.x, z: q.z };
+      if (c.does === "work") set(w, m, "look");
+    }
+    if (d > base * q.show || d > 4 && Math.abs(angleDiff(m.yaw, Math.atan2(q.x - m.x, q.z - m.z))) > 1.1) continue;
+    const p = q.chest();
+    if (w.space.sight(e.x, e.y, e.z, p.x, p.y, p.z) < 0.2) continue;
+    best = Math.max(best, 1.2 - d / (base * q.show));
+    c.saw = { x: q.x, z: q.z };
+    c.awayT = 0;
+  }
+  c.sure = clamp(c.sure + (best > 0.4 ? dt * best * 1.6 : best > 0 ? 0 : -dt * 0.1), 0, 1);
+  if (c.sure > 0.4 && c.does === "work") set(w, m, "look");
+  if (c.sure >= 1 && (c.does === "work" || c.does === "look")) set(w, m, "act");
+}
+var held = (w, m) => w.squad.some((q) => q.alive && q.aimK > 0.7 && near(q, m) < 14 && Math.abs(angleDiff(q.yaw, Math.atan2(m.x - q.x, m.z - q.z))) < 0.2);
+function clear(w, m) {
+  const c = m.civ;
+  if (c.told) return;
+  c.told = true;
+  if (c.saw && w.wild.next() < CALLS[c.temper]) c.callT = w.time + w.wild.range(15, 60);
+}
+function live(w, m, dt) {
+  const c = m.civ;
+  if (c.callT > 0 && w.time > c.callT) {
+    c.callT = -1;
+    if (c.saw) tip(w, c.saw);
+  }
+  if (c.inside) {
+    c.thinkT -= dt;
+    if (c.thinkT > 0) return;
+    c.thinkT = 1;
+    if (!c.stirred && c.home) {
+      const d = w.beasts.find((b) => b.kind === "dog" && b.alive && b.roused > 0 && near(b, m) < 45);
+      if (d && w.wild.next() < 0.06) {
+        c.stirred = true;
+        c.inside = false;
+        c.saw = null;
+        set(w, m, "look");
+        c.saw = d.foe;
+      }
+    }
+    return;
+  }
+  if (c.cuffed) {
+    m.sit = true;
+    c.hands = 0;
+    w.move(m, 0, 0, dt);
+    c.thinkT -= dt;
+    if (c.thinkT <= 0) {
+      c.thinkT = 1;
+      for (const g of w.guards) if (g.alive && near(g, m) < 12) {
+        const e = g.eye();
+        if (w.space.sight(e.x, e.y, e.z, m.x, m.y + 0.6, m.z) > 0.2) {
+          c.cuffed = false;
+          tip(w, c.saw ?? m);
+          set(w, m, "hide");
+          return;
+        }
+      }
+    }
+    return;
+  }
+  c.thinkT -= dt;
+  if (c.thinkT <= 0) {
+    c.thinkT = 0.2;
+    look2(w, m, 0.2);
+  }
+  const t = w.time - c.doesT, up = held(w, m), busy = w.cuffing?.man === m;
+  c.hands += clamp((up || busy || c.does === "act" && c.temper === "freeze" ? 1 : 0) - c.hands, -dt * 2, dt * 3);
+  m.stance = 0;
+  if (busy || up && c.does !== "work") {
+    w.move(m, 0, 0, dt);
+    if (c.saw && !busy) face(m, c.saw, dt);
+    return;
+  }
+  switch (c.does) {
+    case "work": {
+      const p = c.route[c.leg % c.route.length];
+      if (c.asleep) {
+        w.move(m, 0, 0, dt);
+        return;
+      }
+      if (w.go(m, p.x, p.z, 1.1, dt, 1.2)) {
+        m.sit = c.route.length === 1;
+        if ((c.waitT -= dt) <= 0) {
+          c.waitT = w.wild.range(12, 45);
+          c.leg++;
+          if (w.wild.next() < 0.5) m.yaw += w.wild.range(-1.5, 1.5);
+        }
+      } else m.sit = false;
+      return;
+    }
+    case "look":
+      w.move(m, 0, 0, dt);
+      if (c.saw) face(m, c.saw, dt, 3);
+      if (t > 20) {
+        if (c.stirred && c.home) set(w, m, "leave");
+        else set(w, m, "work");
+      }
+      return;
+    case "act":
+      return act(w, m, t, dt);
+    case "hide":
+    case "leave": {
+      if (!c.goal) {
+        const from = c.saw ?? m, a = Math.atan2(m.x - from.x, m.z - from.z), q = c.home && near(c.home, m) < 120 ? c.home : w.pf.nearestPassable(m.x + Math.sin(a) * 45, m.z + Math.cos(a) * 45, "foot");
+        c.goal = { x: q.x, z: q.z };
+      }
+      const home = c.home && near(c.goal, c.home) < 1;
+      if (w.go(m, c.goal.x, c.goal.z, c.does === "hide" ? 3.7 : 1.4, dt, 1)) {
+        if (home) {
+          c.inside = true;
+          m.sit = false;
+          clear(w, m);
+        } else {
+          m.stance = 1;
+          c.awayT += dt;
+          if (c.awayT > 12 && !watched(w, m)) clear(w, m);
+        }
+      }
+    }
+  }
+}
+function act(w, m, t, dt) {
+  const c = m.civ;
+  if (c.temper === "run") {
+    set(w, m, "hide");
+    return;
+  }
+  w.move(m, 0, 0, dt);
+  if (c.saw) face(m, c.saw, dt);
+  c.voiceT -= dt;
+  if (c.temper === "calm") {
+    if (t > 6) {
+      c.sure = 0;
+      c.told = true;
+      set(w, m, "work");
+      c.sure = -30;
+    }
+    return;
+  }
+  if (c.temper === "freeze") {
+    c.awayT = watched(w, m) ? 0 : c.awayT + dt;
+    if (c.awayT > 8 || t > 90) set(w, m, "leave");
+    return;
+  }
+  if (c.voiceT <= 0) {
+    c.voiceT = 1.4 + w.wild.next();
+    w.emit({ type: "shout", x: m.x, y: m.y + 1.6, z: m.z, k: 0.8 });
+    if (t > 2.5 && !c.stirred) {
+      c.stirred = true;
+      drawn(w, m.x, m.z, 120, 1, 3);
+    }
+  }
+  if (t > 11) set(w, m, "hide");
+}
+function alarmed(w, x, z, far) {
+  for (const m of w.folk) {
+    const c = m.civ;
+    if (m.alive && !c.inside && !c.cuffed && c.does !== "hide" && Math.hypot(m.x - x, m.z - z) < far) {
+      c.saw ?? (c.saw = { x, z });
+      set(w, m, "hide");
+    }
+  }
+}
+function cuffable(w) {
+  const me = w.me;
+  if (!me.alive || me.stance === 2 || w.cuffing || me.bandageT || me.vault) return null;
+  let best = null, bd = 1.9;
+  for (const m of w.folk) {
+    const d = near(m, me);
+    if (d < bd && m.alive && !m.civ.inside && !m.civ.cuffed && m.speed < 1.5 && Math.abs(angleDiff(me.yaw, Math.atan2(m.x - me.x, m.z - me.z))) < 1) {
+      bd = d;
+      best = m;
+    }
+  }
+  return best;
+}
+function tie(w, dt) {
+  const k = w.cuffing;
+  if (!k) return;
+  const c = k.man.civ;
+  if (!k.man.alive || k.by !== w.me || !k.by.alive || near(k.man, k.by) > 2.6) {
+    w.cuffing = null;
+    return;
+  }
+  k.t -= dt;
+  if (k.t <= 0) {
+    w.cuffing = null;
+    c.cuffed = true;
+    c.callT = -1;
+    c.told = true;
+    c.saw ?? (c.saw = { x: k.by.x, z: k.by.z });
+    w.stats.cuffed++;
+    w.emit({ type: "click", x: k.man.x, y: k.man.y + 1, z: k.man.z });
+  }
+}
+
 // src/sim/world.ts
 var STEP = 1 / 60;
 var World = class {
@@ -3693,6 +3988,9 @@ var World = class {
     this.beasts = [];
     /** chance for the animals, kept apart so that they do not disturb the rest */
     this.wild = new Rng(1);
+    /** the people who live here; you may be tying one's hands */
+    this.folk = [];
+    this.cuffing = null;
     this.who = 0;
     this.bullets = [];
     this.events = [];
@@ -3709,7 +4007,15 @@ var World = class {
     this.radioT = -1;
     this.reinforced = false;
     this.result = null;
-    this.stats = { shots: 0, hits: 0, longest: 0, down: 0 };
+    this.stats = {
+      shots: 0,
+      hits: 0,
+      longest: 0,
+      down: 0,
+      /** people of the place killed by the squad, and tied up */
+      civilians: 0,
+      cuffed: 0
+    };
     this.held = false;
     this.confirmT = 0;
     this.optic = null;
@@ -3766,6 +4072,7 @@ var World = class {
     for (const m of this.all()) m.y = this.space.walkY(m.x, m.z);
     this.wild = new Rng(setup.seed ^ 24301);
     this.beasts = stock(this);
+    this.folk = settle2(this);
     this.tasks = [
       { id: "confirm", text: "Get eyes on the Old Fort and confirm the airmen are there", done: false },
       { id: "leader", text: "Kill the band's commander", done: false },
@@ -3801,6 +4108,16 @@ var World = class {
     yield* this.squad;
     yield* this.guards;
     yield* this.airmen;
+    for (const f of this.folk) if (!f.civ.inside) yield f;
+  }
+  /** the man whose hands you could tie now, if there is one; and do it (three seconds) */
+  cuffable() {
+    return cuffable(this);
+  }
+  cuff() {
+    const m = cuffable(this);
+    if (m) this.cuffing = { man: m, by: this.me, t: 3 };
+    return !!m;
   }
   windAt(p) {
     return this.wind.at(p.x, p.z, p.y - this.space.y(p.x, p.z), this.time);
@@ -3830,6 +4147,8 @@ var World = class {
     for (const g of this.guards) if (g.alive) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
     for (const b of this.beasts) b.step(this, dt);
+    for (const f of this.folk) if (f.alive) live(this, f, dt);
+    tie(this, dt);
     this.flight(dt);
     this.mission(dt);
     if (this.pending && this.time >= this.pending.t) {
@@ -3851,7 +4170,7 @@ var World = class {
     m.aim = q.aim && !m.reloadT && !m.vault && !m.bandageT;
     const l = Math.hypot(q.f, q.r), run = q.run && q.f > 0 && !m.aim && m.wind > 3 && m.stance < 2;
     if (run && l && m.stance === 1) m.stance = 0;
-    const v = !l || m.bandageT ? 0 : (m.stance === 2 ? 0.55 : m.stance === 1 ? 1.35 : run ? 4.6 : 1.9) * (m.aim ? 0.55 : 1);
+    const v = !l || m.bandageT || this.cuffing ? 0 : (m.stance === 2 ? 0.55 : m.stance === 1 ? 1.35 : run ? 4.6 : 1.9) * (m.aim ? 0.55 : 1);
     const s = Math.sin(m.yaw), c = Math.cos(m.yaw), dx = l ? (s * q.f - c * q.r) / Math.max(1, l) : 0, dz = l ? (c * q.f + s * q.r) / Math.max(1, l) : 0;
     this.move(m, dx * v, dz * v, dt);
     const hold = q.steady && m.aim && m.breath > 0 && m.speed < 0.2;
@@ -3891,7 +4210,8 @@ var World = class {
   under(m, a, cone) {
     const e = m.eye();
     let best = null, bd = cone;
-    for (const g of [...this.guards, ...this.airmen]) {
+    for (const g of [...this.guards, ...this.airmen, ...this.folk]) {
+      if (g.civ?.inside) continue;
       const p = g.chest(), dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
       if (d < 1) continue;
       const k = Math.hypot(angleDiff(a.yaw, Math.atan2(dx, dz)), Math.atan2(p.y - e.y, d) - a.pitch) - (g.alive ? 0 : 2e-3) * 1;
@@ -3903,7 +4223,7 @@ var World = class {
     return best;
   }
   ready(m) {
-    return m.alive && m.mag > 0 && !m.cycleT && !m.reloadT && !m.vault && !m.bandageT;
+    return m.alive && m.mag > 0 && !m.cycleT && !m.reloadT && !m.vault && !m.bandageT && this.cuffing?.by !== m;
   }
   reload(m) {
     if (m.reloadT || !m.spare || m.mag === m.weapon.mag || m.bandageT) return;
@@ -4023,8 +4343,8 @@ var World = class {
     }
   }
   /** walk a route to (x, z); true when there */
-  go(m, x, z, v, dt, near = 1) {
-    if (Math.hypot(x - m.x, z - m.z) < near) {
+  go(m, x, z, v, dt, near2 = 1) {
+    if (Math.hypot(x - m.x, z - m.z) < near2) {
       m.path = [];
       this.move(m, 0, 0, dt);
       return true;
@@ -4124,6 +4444,7 @@ var World = class {
       this.stats.shots++;
       hear(this, m.x, m.z, w.heard, w.placed, 1);
       startle(this, m.x, m.z, 70);
+      alarmed(this, m.x, m.z, 90);
       if (this.setup.light !== "day") {
         for (const g of this.guards) if (g.alive && Math.hypot(g.x - m.x, g.z - m.z) < 160 && Math.abs(angleDiff(g.yaw, Math.atan2(m.x - g.x, m.z - g.z))) < 0.9 && this.sees(g, e) > 0.2) raise(this, g, m, 6);
       }
@@ -4132,8 +4453,8 @@ var World = class {
   flight(dt) {
     const out = [];
     for (const b of this.bullets) {
-      let live = true;
-      for (let s = 0; s < 4 && live; s++) {
+      let live2 = true;
+      for (let s = 0; s < 4 && live2; s++) {
         const p = { x: b.x, y: b.y, z: b.z }, v = this.windAt(p);
         fly(b, b.w.bc, dt / 4, v.x, v.z);
         b.t += dt / 4;
@@ -4176,18 +4497,19 @@ var World = class {
           }
         }
         if (beast) {
-          live = false;
+          live2 = false;
           const x = p.x + (b.x - p.x) * end, z = p.z + (b.z - p.z) * end;
           beast.kill(Math.atan2(b.vx, b.vz));
           this.emit({ type: "blood", x, y: p.y + (b.y - p.y) * end, z });
           startle(this, x, z, 25);
+          alarmed(this, x, z, 25);
         } else if (struck) {
-          live = false;
+          live2 = false;
           const x = p.x + (b.x - p.x) * end, y = p.y + (b.y - p.y) * end, z = p.z + (b.z - p.z) * end;
           this.wound(struck, b, part);
           this.emit({ type: "blood", x, y, z });
         } else if (h) {
-          live = false;
+          live2 = false;
           this.emit({ type: h.kind === "ground" ? "dust" : "spark", x: h.x, y: h.y, z: h.z, k: b.w.id === "rifle" ? 1.6 : 1 });
           if (b.by.squad) {
             for (const g of this.guards) if (g.alive && Math.hypot(g.x - h.x, g.z - h.z) < 9) {
@@ -4200,12 +4522,12 @@ var World = class {
             for (const m of this.squad) if (Math.hypot(m.x - h.x, m.z - h.z) < 5) m.suppressed = Math.min(1.5, m.suppressed + 0.3);
           }
         }
-        if (!this.map.terrain.inBounds(b.x, b.z) || b.t > 5) live = false;
+        if (!this.map.terrain.inBounds(b.x, b.z) || b.t > 5) live2 = false;
       }
       b.px += (b.x - b.px) * 0.5;
       b.py += (b.y - b.py) * 0.5;
       b.pz += (b.z - b.pz) * 0.5;
-      if (live) out.push(b);
+      if (live2) out.push(b);
       else if (b.by.role === "sniper") this.splash(b);
     }
     this.bullets = out;
@@ -4250,6 +4572,7 @@ var World = class {
   wound(m, b, part) {
     const v = Math.hypot(b.vx, b.vy, b.vz) / b.w.mv, dmg = b.w.damage * (0.55 + 0.45 * v) * (part === "head" ? 4 : part === "legs" ? 0.65 : m.squad ? 0.8 : 1.1);
     const again = this.time - m.hitT < 5;
+    if (m.civ && b.by.squad) m.civ.hurt = true;
     m.hp -= dmg;
     m.hitT = m.dangerT = this.time;
     if (m.squad) note(this, b.by);
@@ -4266,7 +4589,8 @@ var World = class {
         m.suppressed = 1.5;
         m.brain.track = 0;
         raise(this, m, b.by, 40);
-      } else if (m !== this.me && !again) this.say(m.title, "I'm hit!");
+      } else if (m.civ) alarmed(this, m.x, m.z, 5);
+      else if (m !== this.me && !again) this.say(m.title, "I'm hit!");
     }
   }
   kill(m, yaw) {
@@ -4285,6 +4609,7 @@ var World = class {
       m.y = this.space.walkY(m.x, m.z);
     }
     if (m.role === "guard") this.stats.down++;
+    if (m.civ?.hurt) this.stats.civilians++;
     if (m.squad) this.say("", `${m.name} is dead.`, "info");
     if (m.role === "airman") this.end(false, "One of the airmen has been killed. There is nobody left to rescue him for.");
   }
@@ -5613,12 +5938,12 @@ function cropTexture() {
       for (let e = -w; e <= w; e += 0.7) dot3(l, x + e, y, v * (0.42 + 0.58 * f) * (l && Math.abs(e) < 0.6 ? 1.15 : 1));
     }
     if (!l) {
-      const tip = x0 + lean, way = lean > 0 ? 1 : -1;
+      const tip2 = x0 + lean, way = lean > 0 ? 1 : -1;
       for (let q = 0; q < ear; q += 0.5) {
         const f = q / ear, w = 2.1 * Math.sin(Math.PI * Math.min(1, f * 0.85 + 0.15)) + 0.5;
-        for (let e = -w; e <= w; e += 0.7) dot3(l, tip + way * f * f * 12 + e, tall + q, v * (1.05 + 0.18 * Math.sin(q * 1.3 + Math.abs(e))));
+        for (let e = -w; e <= w; e += 0.7) dot3(l, tip2 + way * f * f * 12 + e, tall + q, v * (1.05 + 0.18 * Math.sin(q * 1.3 + Math.abs(e))));
       }
-      for (let b = -2; b <= 2; b++) for (let q = 0; q < 15; q += 0.5) dot3(l, tip + way * 9 + b * (1 + q * 0.16), tall + ear * 0.7 + q, v * 1.1);
+      for (let b = -2; b <= 2; b++) for (let q = 0; q < 15; q += 0.5) dot3(l, tip2 + way * 9 + b * (1 + q * 0.16), tall + ear * 0.7 + q, v * 1.1);
       if (k % 3 === 0) {
         const at2 = tall * (0.3 + rng.next() * 0.4);
         for (let q = 0; q < 34; q += 0.4) for (let e = 0; e < 2.4; e += 0.7) dot3(l, x0 - way * q * 0.7, at2 + q * 0.5 - q * q * 0.013 + e, v * 0.72);
@@ -6061,7 +6386,7 @@ function rig(fine) {
   }
   return k.mesh;
 }
-function face(y, a) {
+function face2(y, a) {
   const c = clamp(y / 0.116, -1, 1), up = y > 0, r = Math.sqrt(Math.max(0, 1 - Math.abs(c) ** (up ? 2.5 : 3.4))), s = Math.sin(a), f = Math.cos(a), jaw = smoothstep(-0.01, -0.105, y);
   let x = s * r * lerp(0.075, 0.057, jaw), z = f * r * (f > 0 ? lerp(0.089, 0.084, jaw) : lerp(0.098, 0.05, jaw)) + 0.012 * jaw;
   if (f > 0) x *= 1 + 0.1 * f * Math.abs(s);
@@ -6076,7 +6401,7 @@ function skull(k, col, grow) {
   for (let j = 0; j <= m; j++) {
     const y = k.fine ? -0.1155 + 0.231 * (0.5 - 0.5 * Math.cos(Math.PI * (0.12 + 0.76 * j / m)) - 0.0351) / 0.9298 : -0.115 * Math.cos(j / m * Math.PI);
     R.push(Array.from({ length: n }, (_, i) => {
-      const s = i / n * 2 - 1, a = Math.PI * Math.sign(s) * Math.abs(s) ** (k.fine ? 1.45 : 1), p = face(y, a), g = grow ? grow(p) : 0, l = Math.hypot(...p) || 1;
+      const s = i / n * 2 - 1, a = Math.PI * Math.sign(s) * Math.abs(s) ** (k.fine ? 1.45 : 1), p = face2(y, a), g = grow ? grow(p) : 0, l = Math.hypot(...p) || 1;
       return [p[0] + p[0] / l * g, p[1] + p[1] / l * g, p[2] + p[2] / l * g];
     }));
   }
@@ -6414,8 +6739,8 @@ var unit = (a) => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 var cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-function beasts(data, fine, w, near) {
-  for (const b of w.beasts) one(near(b) ? fine : data, b, w);
+function beasts(data, fine, w, near2) {
+  for (const b of w.beasts) one(near2(b) ? fine : data, b, w);
 }
 function one(data, b, w) {
   const dog = b.kind === "dog", coat = dog ? DOGS[b.id % 3] : GOATS[b.id % 4], dark = [coat[0] * 0.6, coat[1] * 0.6, coat[2] * 0.6], s = Math.sin(b.yaw), c = Math.cos(b.yaw), dead = b.alive ? 0 : clamp(b.deadT / 0.4, 0, 1), roll = dead * 1.45, big = (dog ? 1 : 0.92) + b.id % 5 * 0.03;
@@ -6628,7 +6953,7 @@ var Bodies = class {
     else if (!air) {
       this.seg(5 /* SKIRT */, add(H, dir(F, [0, 1, 0]), sit ? -0.06 : lerp(-0.36, -0.1, clamp(k, 0, 1))), add(H, tu, 0.14), 0.232, 0.198, cloth2, Hp.l);
       this.set(8 /* VEST */, trunk, vest2, L);
-      if (!lead) this.set(9 /* RIG */, trunk, PLAIN2, L);
+      if (!lead && !m.civ) this.set(9 /* RIG */, trunk, PLAIN2, L);
       if (vary % 3 === 0) this.seg(TUBE, inn(B, [0.17, 0.2, -0.02]), inn(B, [-0.15, -0.15, 0.08]), 0.05, 0.03, [0.4, 0.35, 0.28], F.f);
     }
     const reach = m.weapon.id === "rifle" ? 0.33 : 0.25, gunYaw = lerp(0.95, 0, aim2), gunPitch = lerp(-0.55, m.pitch, aim2), rest = sit ? [-0.14, 0.32, 0.22] : [-0.13 + Math.cos(ph) * 0.012 * walk, sho[1] - 0.385 + bob * 0.4, sho[2] + 0.2], at2 = mix(rest, kP > 0.5 ? [-0.07, m.weapon.id === "rifle" ? 0.225 : 0.25, m.weapon.id === "rifle" ? 0.52 : 0.44] : [-0.098, head2[1] - (m.weapon.id === "rifle" ? 0.13 : 0.108), sho[2] + reach + 0.03], Math.max(aim2, kP)), kick = m.kick * 0.04;
@@ -6638,9 +6963,13 @@ var Bodies = class {
     if (dead) {
       hR = inn(F, add(sho, [-0.42, -0.25, 0.1]));
       hL = inn(F, add(sho, [0.4, 0.12, 0.05]));
-    } else if (air) {
+    } else if (air || m.civ?.cuffed) {
       hR = inn(F, [-0.05, 0.24, -0.24]);
       hL = inn(F, [0.05, 0.24, -0.24]);
+    } else if (m.civ && !sit) {
+      const u = m.civ.hands, sw = Math.cos(ph) * 0.17 * walk;
+      hR = mix(inn(F, add(sho, [-0.25, -0.5, 0.06 - sw])), inn(F, add(sho, [-0.3, 0.24, 0.16])), u);
+      hL = mix(inn(F, add(sho, [0.25, -0.5, 0.06 + sw])), inn(F, add(sho, [0.3, 0.24, 0.16])), u);
     } else if (sit) {
       hR = inn(F, [-0.22, 0.34, 0.34]);
       hL = inn(F, [0.2, 0.34, 0.36]);
@@ -6650,14 +6979,16 @@ var Bodies = class {
     } else if (m.weapon.id === "rifle" && m.cycleT > 0.4 && m.cycleT < 1.2) hR = inn(G3, [-0.075, 0.05, 0.02 - Math.sin((m.cycleT - 0.4) / 0.8 * Math.PI) * 0.09]);
     for (const [a, h, s] of [[shL, hL, 1], [shR, hR, -1]]) {
       const el = joint(a, h, 0.29, 0.27, dir(F, air ? [s * 0.8, 0, -0.6] : kP > 0.5 ? [s * 0.9, -0.7, 0] : [s * 0.75, -1, -0.15]));
-      const wr = add(h, nrm2(sub2(h, el)), -0.055), held = dead || air || sit ? { ...F, o: h } : { ...G3, o: h };
+      const wr = add(h, nrm2(sub2(h, el)), -0.055), held2 = dead || air || sit || m.civ ? { ...F, o: h } : { ...G3, o: h };
       this.seg(4 /* LIMB */, a, el, 0.066, 0.066, squad ? camo2(s > 0 ? 5 : 6) : cloth2, F.l);
       this.seg(4 /* LIMB */, el, wr, 0.052, 0.052, squad ? camo2(s > 0 ? 2 : 1) : cloth2, F.l);
       this.seg(TUBE, wr, add(h, nrm2(sub2(h, el)), -0.02), 0.028, 0.03, squad ? GLOVE : tone, F.l);
-      this.set(s > 0 ? 19 /* HAND_L */ : 18 /* HAND_R */, held, squad ? GLOVE : tone);
+      this.set(s > 0 ? 19 /* HAND_L */ : 18 /* HAND_R */, held2, squad ? GLOVE : tone);
     }
     if (air) this.seg(TUBE, add(mix(hL, hR, 0.1), F.u, 0.03), add(mix(hL, hR, 0.9), F.u, 0.03), 0.03, 0.03, [0.8, 0.8, 0.78]);
-    else if (!sit) this.gun(G3, m.weapon.id, m.cycleT > 0.4 && m.cycleT < 1.2 ? Math.sin((m.cycleT - 0.4) / 0.8 * Math.PI) : 0, kP > 0.5, m.reloadT > 0.8);
+    else if (m.civ) {
+      if (m.civ.cuffed && !dead) this.seg(TUBE, hL, hR, 0.032, 0.032, BLACK2);
+    } else if (!sit) this.gun(G3, m.weapon.id, m.cycleT > 0.4 && m.cycleT < 1.2 ? Math.sin((m.cycleT - 0.4) / 0.8 * Math.PI) : 0, kP > 0.5, m.reloadT > 0.8);
     this.seg(TUBE, add(Sh, tu, -0.04), inn(T, [0, -0.055, -0.014]), 0.054, 0.056, tone, F.l);
     this.set(squad || air ? 10 /* HEAD */ : 11 /* BEARD */, T, tone);
     if (squad) {
@@ -6677,13 +7008,13 @@ var Bodies = class {
   gather(w, cam, dt, hide) {
     for (const l of [this.data, this.fine, this.hand]) for (const d of l) d.reset();
     this.sway += dt;
-    const near = NEAR * cam.proj[5] / 1.6;
+    const near2 = NEAR * cam.proj[5] / 1.6;
     for (const m of w.all()) if (m !== w.me) {
-      this.to = Math.hypot(m.x - cam.ex, m.y + 1 - cam.ey, m.z - cam.ez) < near ? this.fine : this.data;
+      this.to = Math.hypot(m.x - cam.ex, m.y + 1 - cam.ey, m.z - cam.ez) < near2 ? this.fine : this.data;
       this.man(m, w, dt);
     }
     this.to = this.data;
-    beasts(this.data, this.fine, w, (b) => Math.hypot(b.x - cam.ex, b.y - cam.ey, b.z - cam.ez) < near);
+    beasts(this.data, this.fine, w, (b) => Math.hypot(b.x - cam.ex, b.y - cam.ey, b.z - cam.ez) < near2);
     {
       const p2 = w.map.flag, y = w.space.t.heightAt(p2.x, p2.z), v = w.wind.at(p2.x, p2.z, 6, w.time), s = Math.hypot(v.x, v.z), u = [v.x / s, 0, v.z / s], lift = clamp(s / 7, 0.05, 1);
       let a2 = [p2.x, y + 5.7, p2.z];
@@ -6747,7 +7078,7 @@ var Puffs = class {
   blood(x, y, z) {
     for (let i = 0; i < 4; i++) this.add({ x, y, z, vx: (Math.random() - 0.5) * 1.5, vy: Math.random(), vz: (Math.random() - 0.5) * 1.5, life: 0.35 + Math.random() * 0.25, s0: 0.08, s1: 0.4, r: 0.35, g: 0.08, b: 0.06, a: 0.55 });
   }
-  update(w, dt, look3) {
+  update(w, dt, look4) {
     if (this.flash && (this.flash.k -= dt * 14) <= 0) this.flash = null;
     for (const p of this.list) {
       p.t += dt;
@@ -6773,7 +7104,7 @@ var Puffs = class {
     const s = w.wind.speed;
     if (this.wispT > 2.2 / s) {
       this.wispT = 0;
-      const me = w.me, near = Math.random() < 0.5, x = (near ? me.x : look3.x) + (Math.random() - 0.5) * 70, z = (near ? me.z : look3.z) + (Math.random() - 0.5) * 70;
+      const me = w.me, near2 = Math.random() < 0.5, x = (near2 ? me.x : look4.x) + (Math.random() - 0.5) * 70, z = (near2 ? me.z : look4.z) + (Math.random() - 0.5) * 70;
       if (this.t.inBounds(x, z, 4)) this.add({ x, y: this.t.heightAt(x, z) + 0.25, z, vy: 0.1, life: 3 + Math.random() * 2, s0: 0.5, s1: 3, r: 0.8, g: 0.7, b: 0.55, a: 0.05 + s * 0.012 });
     }
   }
@@ -7268,12 +7599,12 @@ var Renderer = class {
       const B = new MeshBuilder(10);
       const hl2 = Math.hypot(SUN[0], SUN[2]);
       const step = 24, far = this.world.map.far ?? 0;
-      const axis = (half, near) => {
+      const axis = (half, near2) => {
         const p = [];
         let v = 0, st2 = step;
-        while (v < Math.max(near, far)) {
+        while (v < Math.max(near2, far)) {
           v += st2;
-          if (v > near) st2 *= 1.09;
+          if (v > near2) st2 *= 1.09;
           p.push(v);
         }
         const q0 = p.filter((q) => q < half - 16 || q > half + 8);
@@ -7454,7 +7785,7 @@ var Renderer = class {
   /** the trees in a view, each at the level of detail its height on the camera's screen deserves */
   drawTrees(cam, sun) {
     const gl = this.gl, shadow = !!sun, m = sun ?? cam.vp, u = shadow ? this.dLf : this.uLf, wind = this.gust, wl = Math.hypot(wind.x, wind.z), px = this.view.px / 1.9;
-    const [near, mid] = this.quality === "high" ? [17, 9] : this.quality === "medium" ? [55, 24] : [160, 50];
+    const [near2, mid] = this.quality === "high" ? [17, 9] : this.quality === "medium" ? [55, 24] : [160, 50];
     const sx = Math.hypot(m[0], m[4], m[8]), sy = Math.hypot(m[1], m[5], m[9]);
     gl.useProgram(shadow ? this.depthLeaf : this.progLeaf);
     if (shadow) gl.uniformMatrix4fv(u.uVP, false, m);
@@ -7480,14 +7811,14 @@ var Renderer = class {
         if (w < -R || Math.abs(m[0] * x + m[4] * y + m[8] * z + m[12]) > w + R * (sx + 1) || Math.abs(m[1] * x + m[5] * y + m[9] * z + m[13]) > w + R * (sy + 1)) continue;
         const tall = h * px / Math.max(1, Math.hypot(a[k] - cam.ex, a[k + 1] - cam.ey, a[k + 2] - cam.ez));
         if (tall < 1.5) continue;
-        const s = g.seen[Math.min(g.seen.length - 1, tall > near * g.late * (shadow ? 5 : 1) ? 0 : tall > mid * g.late * (shadow ? 3 : 1) ? 1 : 2)], q = s.push(), b = s.arr;
+        const s = g.seen[Math.min(g.seen.length - 1, tall > near2 * g.late * (shadow ? 5 : 1) ? 0 : tall > mid * g.late * (shadow ? 3 : 1) ? 1 : 2)], q = s.push(), b = s.arr;
         for (let j = 0; j < 10; j++) b[q + j] = a[k + j];
       }
     }
     for (let l = 0; l < 3; l++) for (const g of this.groves) {
       const s = g.seen[l];
       if (!s || !s.n) continue;
-      gl.uniform1f(u.uNear, near * g.late);
+      gl.uniform1f(u.uNear, near2 * g.late);
       drawInstanced(gl, g.mesh[l], s, true);
       calls++;
       this.stats.propTris += g.mesh[l].count / 3 * s.n;
@@ -7751,9 +8082,9 @@ var Renderer = class {
     }
   }
   /** `near`: your own arms and weapon; otherwise all the other men, each in as much detail as he needs */
-  drawLimbs(near) {
+  drawLimbs(near2) {
     const B = this.bodies;
-    for (const [M, D2] of near ? [[this.limbsFine, B.hand]] : [[this.limbs, B.data], [this.limbsFine, B.fine]]) M.forEach((m, k) => {
+    for (const [M, D2] of near2 ? [[this.limbsFine, B.hand]] : [[this.limbs, B.data], [this.limbsFine, B.fine]]) M.forEach((m, k) => {
       if (D2[k].n) {
         drawInstanced(this.gl, m, D2[k], true);
         this.stats.limbTris += m.count / 3 * D2[k].n;
@@ -7771,9 +8102,9 @@ var Renderer = class {
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1.5, 2);
-    for (let near = 0; near < (this.nearOn ? 2 : 1); near++) {
-      const vp = near ? this.nearVP : this.lightVP;
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.shadowTex, 0, near);
+    for (let near2 = 0; near2 < (this.nearOn ? 2 : 1); near2++) {
+      const vp = near2 ? this.nearVP : this.lightVP;
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.shadowTex, 0, near2);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.depthTerrain);
       gl.uniformMatrix4fv(this.dT.uVP, false, vp);
@@ -8422,8 +8753,8 @@ var PaperMap = class {
       this.paint();
     }, { passive: false });
   }
-  mark(p, near) {
-    const i = this.marks.findIndex((q) => Math.hypot(q.x - p.x, q.z - p.z) < near);
+  mark(p, near2) {
+    const i = this.marks.findIndex((q) => Math.hypot(q.x - p.x, q.z - p.z) < near2);
     if (i >= 0) this.marks.splice(i, 1);
     else this.marks.push(p);
   }
@@ -8762,7 +9093,7 @@ var Sound = class {
   }
   play(e, w) {
     if (!this.c) return;
-    const me = w.me, dx = e.x - me.x, dz = e.z - me.z, d = e.mine ? 0 : Math.hypot(dx, dz), pan = d < 1 ? 0 : clamp(Math.sin(angleDiff(Math.atan2(dx, dz), me.yaw)) * 0.8, -0.8, 0.8), late = d / 340, near = 1 / (1 + d / 12);
+    const me = w.me, dx = e.x - me.x, dz = e.z - me.z, d = e.mine ? 0 : Math.hypot(dx, dz), pan = d < 1 ? 0 : clamp(Math.sin(angleDiff(Math.atan2(dx, dz), me.yaw)) * 0.8, -0.8, 0.8), late = d / 340, near2 = 1 / (1 + d / 12);
     switch (e.type) {
       case "shot":
         if (e.w === "ak") {
@@ -8778,28 +9109,28 @@ var Sound = class {
         }
         break;
       case "crack":
-        this.noise(7e3, 0.4, 0.05, 0.5 * (e.k ?? 1) * (e.mine ? 1 : near), 0, pan, "highpass", 5e3);
+        this.noise(7e3, 0.4, 0.05, 0.5 * (e.k ?? 1) * (e.mine ? 1 : near2), 0, pan, "highpass", 5e3);
         break;
       case "dust":
-        this.noise(900, 0.6, 0.12, 0.5 * near, late, pan);
+        this.noise(900, 0.6, 0.12, 0.5 * near2, late, pan);
         break;
       case "spark":
-        this.noise(3200, 2, 0.08, 0.5 * near, late, pan, "bandpass");
-        this.tone(2400, 900, 0.35, 0.1 * near, late, pan, "triangle");
+        this.noise(3200, 2, 0.08, 0.5 * near2, late, pan, "bandpass");
+        this.tone(2400, 900, 0.35, 0.1 * near2, late, pan, "triangle");
         break;
       case "blood":
         this.noise(420, 0.7, 0.09, 0.6 / (1 + d / 130), late, pan);
         break;
       case "step": {
         const v = (e.k ?? 1) > 3 ? 0.16 : 0.07;
-        this.noise(950 + Math.random() * 500, 0.8, 0.09, v * (e.mine ? 1 : near * 1.6), 0, pan, "bandpass");
+        this.noise(950 + Math.random() * 500, 0.8, 0.09, v * (e.mine ? 1 : near2 * 1.6), 0, pan, "bandpass");
         break;
       }
       case "bolt":
-        if (e.mine || d < 15) for (const [t, f] of [[0.45, 2600], [0.62, 1900], [0.95, 2100], [1.12, 3e3]]) this.noise(f, 5, 0.045, 0.22 * (e.mine ? 1 : near), t, pan, "bandpass");
+        if (e.mine || d < 15) for (const [t, f] of [[0.45, 2600], [0.62, 1900], [0.95, 2100], [1.12, 3e3]]) this.noise(f, 5, 0.045, 0.22 * (e.mine ? 1 : near2), t, pan, "bandpass");
         break;
       case "reload":
-        if (e.mine || d < 25) for (const [t, f] of [[0.5, 1500], [1.6, 1200], [2.2, 2300]]) this.noise(f, 4, 0.06, 0.25 * (e.mine ? 1 : near), t, pan, "bandpass");
+        if (e.mine || d < 25) for (const [t, f] of [[0.5, 1500], [1.6, 1200], [2.2, 2300]]) this.noise(f, 4, 0.06, 0.25 * (e.mine ? 1 : near2), t, pan, "bandpass");
         break;
       case "dry":
       case "click":
@@ -8998,7 +9329,7 @@ function zoom(k) {
 window.addEventListener("wheel", (e) => {
   if (mode === "play" && !paper.open && scoped()) zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15);
 }, { passive: true });
-var look2 = () => {
+var look3 = () => {
   const e = world.me.eye(), a = world.sights(world.me), d = aimDir(a.yaw, a.pitch);
   return world.space.ray(e.x, e.y, e.z, e.x + d[0] * 1700, e.y + d[1] * 1700, e.z + d[2] * 1700);
 };
@@ -9112,7 +9443,7 @@ function press(k, repeat = false) {
       w.command("hold");
       break;
     case "Digit3": {
-      const h = look2();
+      const h = look3();
       if (h && Math.hypot(h.x - m.x, h.z - m.z) < 260) w.command("move", { x: h.x, z: h.z });
       else w.say("", "Look at nearer ground to send them there.", "info");
       break;
@@ -9201,12 +9532,12 @@ function frame2(now) {
     const a = 0.75 + Math.sin(menuT * 0.035) * 0.22, f = w.map.landmarks.fort, x = f.x + Math.sin(a) * 47, z = f.z + Math.cos(a) * 47, y = Math.max(w.space.y(x, z) + 3, w.space.y(f.x, f.z) + 9);
     eye.set(x, y, z, Math.atan2(f.x + 9 - x, f.z - z), -0.13, 1, asp);
   } else {
-    const e = m.eye(), live = play || mode === "pause", yaw = live ? w.input.yaw + w.sway.x : m.yaw, pit = (live ? w.input.pitch + w.sway.y : m.pitch) + m.kick * 6e-3, bob = Math.sin(m.phase * 2) * 0.018 * clamp(m.speed / 2, 0, 1.5);
+    const e = m.eye(), live2 = play || mode === "pause", yaw = live2 ? w.input.yaw + w.sway.x : m.yaw, pit = (live2 ? w.input.pitch + w.sway.y : m.pitch) + m.kick * 6e-3, bob = Math.sin(m.phase * 2) * 0.018 * clamp(m.speed / 2, 0, 1.5);
     adsK = m.aimK;
     const dead = !m.alive;
     eye.set(e.x, dead ? m.y + 0.35 : e.y + bob, e.z, yaw, dead ? 0.25 : pit, sc ? power() : lerp(1, 1.12, adsK), asp);
     if (sc && power() > 3) {
-      const h = look2();
+      const h = look3();
       target = h ?? { x: m.x + Math.sin(yaw) * 300, z: m.z + Math.cos(yaw) * 300 };
     }
   }

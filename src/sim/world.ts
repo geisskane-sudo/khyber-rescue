@@ -11,6 +11,7 @@ import { think, hear, raise } from './guards';
 import { mate } from './mate';
 import { note, peek, spot, type Foe } from './cover';
 import { Beast, stock, startle } from './beasts';
+import { alarmed, cuffable, live, settle, tie } from './folk';
 
 export type Light = 'night' | 'dawn' | 'day';
 export interface Setup { drop: number; light: Light; seed: number }
@@ -25,13 +26,13 @@ export interface Task { id: 'confirm' | 'leader' | 'radio' | 'out'; text: string
 export const STEP = 1 / 60;
 export class World {
   map: Compound; space: Space; wind: Wind; pf: PathFinder; rng: Rng; time = 0; drop: Drop;
-  squad: Man[]; guards: Man[] = []; beasts: Beast[] = []; /** chance for the animals, kept apart so that they do not disturb the rest */ wild = new Rng(1); airmen: Man[]; who = 0; bullets: Bullet[] = []; events: GameEvent[] = []; says: Say[] = [];
+  squad: Man[]; guards: Man[] = []; beasts: Beast[] = []; /** chance for the animals, kept apart so that they do not disturb the rest */ wild = new Rng(1); /** the people who live here; you may be tying one's hands */ folk: Man[] = []; cuffing: { man: Man; by: Man; t: number } | null = null; airmen: Man[]; who = 0; bullets: Bullet[] = []; events: GameEvent[] = []; says: Say[] = [];
   input: Input = { f: 0, r: 0, run: false, yaw: 0, pitch: 0, aim: false, fire: false, steady: false };
   /** swing of the sights, rad */ sway = { x: 0, y: 0 };
   call: Call | null = null; private pending: { t: number; call: Call | null; text: string } | null = null;
   /** the spotter's own reading of the wind across the line of fire, m/s, + = blowing left to right */ windCall = 0; request: { call: Call; t: number } | null = null;
   alarmT = -1; radioT = -1; reinforced = false; tasks: Task[]; result: { won: boolean; text: string } | null = null;
-  stats = { shots: 0, hits: 0, longest: 0, down: 0 }; private held = false; private confirmT = 0; optic: { from: P3; yaw: number; pitch: number; mag: number } | null = null;
+  stats = { shots: 0, hits: 0, longest: 0, down: 0, /** people of the place killed by the squad, and tied up */ civilians: 0, cuffed: 0 }; private held = false; private confirmT = 0; optic: { from: P3; yaw: number; pitch: number; mag: number } | null = null;
 
   constructor(public setup: Setup, map?: Compound) {
     this.map = map ?? buildCompound(); this.rng = new Rng(setup.seed);
@@ -51,7 +52,7 @@ export class World {
     for (let i = 1; i < this.guards.length; i++) { const a = this.guards[i - 1], b = this.guards[i]; if (a.post!.role === 'patrol' && a.name === b.name) { b.brain!.leg = a.brain!.leg; const p = b.post!.route[b.brain!.leg]; b.x = p.x; b.z = p.z; b.brain!.waitT = a.brain!.waitT + 0.8; } }
     this.airmen = this.map.airmen.map((a, i) => { const m = new Man('airman', i ? 'Navigator' : 'Pilot', a.x, a.z, 'ak'); m.sit = true; m.yaw = a.yaw; return m; });
     for (const m of this.all()) m.y = this.space.walkY(m.x, m.z);
-    this.wild = new Rng(setup.seed ^ 0x5eed); this.beasts = stock(this);
+    this.wild = new Rng(setup.seed ^ 0x5eed); this.beasts = stock(this); this.folk = settle(this);
     this.tasks = [
       { id: 'confirm', text: 'Get eyes on the Old Fort and confirm the airmen are there', done: false },
       { id: 'leader', text: 'Kill the band\'s commander', done: false }, { id: 'radio', text: 'Kill the radio operator', done: false },
@@ -69,7 +70,10 @@ export class World {
   pick(m: Man) { if (m.alive && m !== this.me) this.to = this.to === m ? null : m; }
   /** everyone, then each living man in turn */
   nextTo() { const l = this.others.filter(m => m.alive), i = this.to ? l.indexOf(this.to) : -1; this.to = l.length > 1 ? l[i + 1] ?? null : null; }
-  *all() { yield* this.squad; yield* this.guards; yield* this.airmen; }
+  *all() { yield* this.squad; yield* this.guards; yield* this.airmen; for (const f of this.folk) if (!f.civ!.inside) yield f; }
+  /** the man whose hands you could tie now, if there is one; and do it (three seconds) */
+  cuffable() { return cuffable(this); }
+  cuff() { const m = cuffable(this); if (m) this.cuffing = { man: m, by: this.me, t: 3 }; return !!m; }
   windAt(p: P3) { return this.wind.at(p.x, p.z, p.y - this.space.y(p.x, p.z), this.time); }
   emit(e: GameEvent) { if (this.events.length < 200) this.events.push(e); }
   say(who: string, text: string, kind: Say['kind'] = 'radio') { this.says.push({ who, text, t: this.time, kind }); if (this.says.length > 40) this.says.shift(); }
@@ -83,6 +87,7 @@ export class World {
     for (const g of this.guards) if (g.alive) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
     for (const b of this.beasts) b.step(this, dt);
+    for (const f of this.folk) if (f.alive) live(this, f, dt); tie(this, dt);
     this.flight(dt); this.mission(dt);
     if (this.pending && this.time >= this.pending.t) { const p = this.pending; this.pending = null; if (p.call) this.call = { ...p.call, t: this.time }; this.say('Spotter', p.text); }
   }
@@ -93,7 +98,7 @@ export class World {
     m.yaw = q.yaw; m.pitch = q.pitch; m.aim = q.aim && !m.reloadT && !m.vault && !m.bandageT;
     const l = Math.hypot(q.f, q.r), run = q.run && q.f > 0 && !m.aim && m.wind > 3 && m.stance < 2;
     if (run && l && m.stance === 1) m.stance = 0;
-    const v = !l || m.bandageT ? 0 : (m.stance === 2 ? 0.55 : m.stance === 1 ? 1.35 : run ? 4.6 : 1.9) * (m.aim ? 0.55 : 1);
+    const v = !l || m.bandageT || this.cuffing ? 0 : (m.stance === 2 ? 0.55 : m.stance === 1 ? 1.35 : run ? 4.6 : 1.9) * (m.aim ? 0.55 : 1);
     const s = Math.sin(m.yaw), c = Math.cos(m.yaw), dx = l ? (s * q.f - c * q.r) / Math.max(1, l) : 0, dz = l ? (c * q.f + s * q.r) / Math.max(1, l) : 0;
     this.move(m, dx * v, dz * v, dt);
     // the sights are never still: worse standing, tired or hurt; holding the breath steadies them for a few seconds
@@ -120,14 +125,14 @@ export class World {
   /** the man nearest the point of aim, if any */
   under(m: Man, a: Aim, cone: number): Man | null {
     const e = m.eye(); let best: Man | null = null, bd = cone;
-    for (const g of [...this.guards, ...this.airmen]) {
+    for (const g of [...this.guards, ...this.airmen, ...this.folk]) { if (g.civ?.inside) continue;
       const p = g.chest(), dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz); if (d < 1) continue;
       const k = Math.hypot(angleDiff(a.yaw, Math.atan2(dx, dz)), Math.atan2(p.y - e.y, d) - a.pitch) - (g.alive ? 0 : 0.002) * 1;
       if (k < Math.max(bd, 0.6 / d) && (!best || k < bd) && this.sees(m, p) > 0.1) { best = g; bd = k; }
     }
     return best;
   }
-  ready(m: Man) { return m.alive && m.mag > 0 && !m.cycleT && !m.reloadT && !m.vault && !m.bandageT; }
+  ready(m: Man) { return m.alive && m.mag > 0 && !m.cycleT && !m.reloadT && !m.vault && !m.bandageT && this.cuffing?.by !== m; }
   reload(m: Man) { if (m.reloadT || !m.spare || m.mag === m.weapon.mag || m.bandageT) return; m.reloadT = m.weapon.reload; this.emit({ type: 'reload', x: m.x, y: m.y + 1, z: m.z, mine: m === this.me, w: m.weapon.id }); }
   setStance(m: Man, s: Stance) { if (!m.vault) m.stance = s; }
   bandage(m: Man) { if (m.bandages > 0 && !m.bandageT && (m.bleed > 0 || m.hp < 70)) { m.bandageT = 4; } }
@@ -199,7 +204,7 @@ export class World {
     this.bullets.push({ x: e.x, y: e.y - SIGHT, z: e.z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, px: e.x, py: e.y, pz: e.z, ox: e.x, oz: e.z, by: m, w, t: 0, aimAt, best: null, passed: new Set([m]), tracer: !m.squad && m.mag % 4 === 0 });
     this.emit({ type: 'shot', x: e.x + d[0] * 1.1, y: e.y + d[1] * 1.1 - 0.06, z: e.z + d[2] * 1.1, w: w.id, mine: m === this.me });
     if (w.id === 'rifle') this.emit({ type: 'bolt', x: e.x, y: e.y, z: e.z, mine: m === this.me });
-    if (m.squad) { this.stats.shots++; hear(this, m.x, m.z, w.heard, w.placed, 1); startle(this, m.x, m.z, 70); if (this.setup.light !== 'day') for (const g of this.guards) if (g.alive && Math.hypot(g.x - m.x, g.z - m.z) < 160 && Math.abs(angleDiff(g.yaw, Math.atan2(m.x - g.x, m.z - g.z))) < 0.9 && this.sees(g, e) > 0.2) raise(this, g, m, 6); }
+    if (m.squad) { this.stats.shots++; hear(this, m.x, m.z, w.heard, w.placed, 1); startle(this, m.x, m.z, 70); alarmed(this, m.x, m.z, 90); if (this.setup.light !== 'day') for (const g of this.guards) if (g.alive && Math.hypot(g.x - m.x, g.z - m.z) < 160 && Math.abs(angleDiff(g.yaw, Math.atan2(m.x - g.x, m.z - g.z))) < 0.9 && this.sees(g, e) > 0.2) raise(this, g, m, 6); }
   }
   private flight(dt: number) {
     const out: Bullet[] = [];
@@ -216,7 +221,7 @@ export class World {
         }
         let beast: Beast | null = null; for (const q of this.beasts) if (q.alive && Math.abs(q.x - p.x) < 20 && Math.abs(q.z - p.z) < 20) { const s = q.body(), a = approach(p, b, s.a, s.b); if (a.d < s.r && a.t <= end) { end = a.t; struck = null; beast = q; } }
         if (b.aimAt) { const t = b.aimAt.man?.alive ? b.aimAt.man.chest() : b.aimAt.p, a = approach(p, b, t, t); if (!b.best || a.d < b.best.d) { const x = p.x + (b.x - p.x) * a.t, y = p.y + (b.y - p.y) * a.t, z = p.z + (b.z - p.z) * a.t, dx = t.x - b.ox, dz = t.z - b.oz, R = Math.hypot(dx, dz); b.best = { d: a.d, up: y - t.y, right: (-(x - t.x) * dz + (z - t.z) * dx) / R, range: R }; } }
-        if (beast) { live = false; const x = p.x + (b.x - p.x) * end, z = p.z + (b.z - p.z) * end; beast.kill(Math.atan2(b.vx, b.vz)); this.emit({ type: 'blood', x, y: p.y + (b.y - p.y) * end, z }); startle(this, x, z, 25); }
+        if (beast) { live = false; const x = p.x + (b.x - p.x) * end, z = p.z + (b.z - p.z) * end; beast.kill(Math.atan2(b.vx, b.vz)); this.emit({ type: 'blood', x, y: p.y + (b.y - p.y) * end, z }); startle(this, x, z, 25); alarmed(this, x, z, 25); }
         else if (struck) { live = false; const x = p.x + (b.x - p.x) * end, y = p.y + (b.y - p.y) * end, z = p.z + (b.z - p.z) * end; this.wound(struck, b, part); this.emit({ type: 'blood', x, y, z }); }
         else if (h) {
           live = false; this.emit({ type: h.kind === 'ground' ? 'dust' : 'spark', x: h.x, y: h.y, z: h.z, k: b.w.id === 'rifle' ? 1.6 : 1 });
@@ -248,14 +253,14 @@ export class World {
   private saidT = 0; private later(text: string) { if (this.time - this.saidT > 0.5) { this.saidT = this.time; this.say('Spotter', text); } }
   private wound(m: Man, b: Bullet, part: string) {
     const v = Math.hypot(b.vx, b.vy, b.vz) / b.w.mv, dmg = b.w.damage * (0.55 + 0.45 * v) * (part === 'head' ? 4 : part === 'legs' ? 0.65 : m.squad ? 0.8 : 1.1);
-    const again = this.time - m.hitT < 5; m.hp -= dmg; m.hitT = m.dangerT = this.time; if (m.squad) note(this, b.by); m.fallYaw = Math.atan2(b.vx, b.vz); this.emit({ type: 'hurt', x: m.x, y: m.y + 1, z: m.z, mine: m === this.me });
+    const again = this.time - m.hitT < 5; if (m.civ && b.by.squad) m.civ.hurt = true; m.hp -= dmg; m.hitT = m.dangerT = this.time; if (m.squad) note(this, b.by); m.fallYaw = Math.atan2(b.vx, b.vz); this.emit({ type: 'hurt', x: m.x, y: m.y + 1, z: m.z, mine: m === this.me });
     if (b.by.squad && m.role === 'guard') { this.stats.hits++; this.stats.longest = Math.max(this.stats.longest, Math.hypot(m.x - b.ox, m.z - b.oz)); }
-    if (m.hp <= 0) this.kill(m, m.fallYaw); else { m.bleed += m.squad ? 0.9 : 2; if (m.role === 'guard') { m.suppressed = 1.5; m.brain!.track = 0; raise(this, m, b.by, 40); } else if (m !== this.me && !again) this.say(m.title, 'I\'m hit!'); }
+    if (m.hp <= 0) this.kill(m, m.fallYaw); else { m.bleed += m.squad ? 0.9 : 2; if (m.role === 'guard') { m.suppressed = 1.5; m.brain!.track = 0; raise(this, m, b.by, 40); } else if (m.civ) alarmed(this, m.x, m.z, 5); else if (m !== this.me && !again) this.say(m.title, 'I\'m hit!'); }
   }
   kill(m: Man, yaw: number) {
     if (!m.alive) return; m.alive = false; m.deadT = 0; m.fallYaw = yaw; m.hp = 0; m.aim = false;
     if (m.perch) { m.perch = 0; const c = Math.floor(yaw * 2) / 2; m.x += Math.sin(c) * 3.6; m.z += Math.cos(c) * 3.6; this.space.push(m, 0.4); m.y = this.space.walkY(m.x, m.z); }
-    if (m.role === 'guard') this.stats.down++;
+    if (m.role === 'guard') this.stats.down++; if (m.civ?.hurt) this.stats.civilians++;
     if (m.squad) this.say('', `${m.name} is dead.`, 'info');
     if (m.role === 'airman') this.end(false, 'One of the airmen has been killed. There is nobody left to rescue him for.');
   }

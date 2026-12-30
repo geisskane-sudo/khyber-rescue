@@ -33,6 +33,12 @@ export function drawn(w: World, x: number, z: number, far: number, chance: numbe
   const near = w.guards.filter(g => g.alive && g.brain!.mood === 'routine').map(g => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter(o => o.d < far).sort((a, b) => a.d - b.d);
   for (const { g, d } of near) { if (most <= 0) return; if (w.rng.next() > chance * (1 - 0.5 * d / far)) continue; const b = g.brain!; b.last = about(w, { x, z }, 4 + d * 0.08); b.lastT = w.time; mood(g, 'suspicious', w); if (!g.post!.keep) most--; }
 }
+/** somebody has told the band of strangers about (x, z): four men go to search there, and nobody is at ease after it. It is not the alarm, and brings no help */
+export function tip(w: World, p: P) {
+  for (const g of w.guards) g.brain!.wary = true;
+  const free = w.guards.filter(g => g.alive && g.brain!.mood === 'routine' && !g.post!.keep && g.post!.role !== 'leader' && g.post!.role !== 'radio').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+  for (const g of free.slice(0, 4)) { const b = g.brain!; g.sit = false; b.last = about(w, p, 30); b.lastT = w.time; b.step = 0; mood(g, 'search', w); }
+}
 /** this man is now sure there is an enemy about; a moment later he shouts it */
 export function raise(w: World, g: Man, who: Man | null, err: number) {
   const b = g.brain!; if (who) { b.last = about(w, who, err); b.lastT = w.time; }

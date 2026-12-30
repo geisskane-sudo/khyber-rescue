@@ -2,11 +2,12 @@
 import { WEAPONS, type P3, type Weapon } from './ballistics';
 import type { P, Post } from '../map/compound';
 import type { Cover, Hunt } from './cover';
+import type { Civ } from './folk';
 import { clamp, lerp } from '../core/math';
 
 export type Stance = 0 | 1 | 2; // standing, crouched, lying
 export const STANCES = ['Standing', 'Crouched', 'Lying'];
-export type Role = 'sniper' | 'spotter' | 'rifleman' | 'guard' | 'airman';
+export type Role = 'sniper' | 'spotter' | 'rifleman' | 'guard' | 'airman' | 'civilian';
 export type Mood = 'routine' | 'suspicious' | 'alert' | 'search';
 export interface Part { a: P3; b: P3; r: number; part: 'head' | 'body' | 'legs' }
 
@@ -27,14 +28,14 @@ export class Man {
   weapon: Weapon; mag: number; spare: number; cycleT = 0; reloadT = 0; aim = false; aimK = 0; kick = 0;
   wind = 100; /** breath left when holding it (s) */ breath = 6; sit = false; perch = 0; hitT = -9; shotT = -99; suppressed = 0;
   path: P[] = []; pathT = 0; stuckT = 0; vault: { t: number; x0: number; z0: number; x1: number; z1: number } | null = null;
-  brain: Brain | null = null; order: Order = { kind: 'follow', x: 0, z: 0, run: false }; free = false; bandageT = 0; bandages = 2; steps = 0;
+  brain: Brain | null = null; /** a man who lives here */ civ: Civ | null = null; order: Order = { kind: 'follow', x: 0, z: 0, run: false }; free = false; bandageT = 0; bandages = 2; steps = 0;
   /** the way he last walked; on his way to his place behind the man he follows */ way = 0; closing = false;
   /** cover: the place he has chosen, his search for one, when he last knew he was in danger, how high he puts his head up and until when */ cover: Cover | null = null; hunt: Hunt | null = null; dangerT = -99; settle = false; peekS: Stance = 1; peekT = -99; popT = 0;
   /** elevation and windage set on the sight, rad; which way it is zoomed */ dialUp = 0; dialRight = 0; zoom = 0;
   constructor(public role: Role, public name: string, public x: number, public z: number, w: Weapon['id'], public post: Post | null = null) {
     this.weapon = WEAPONS[w]; this.mag = this.weapon.mag; this.spare = this.weapon.mags;
   }
-  get squad() { return this.role !== 'guard' && this.role !== 'airman'; }
+  get squad() { return this.role !== 'guard' && this.role !== 'airman' && this.role !== 'civilian'; }
   /** what he is called on the radio */
   get title() { return this.role[0].toUpperCase() + this.role.slice(1); }
   get eyeUp() { const k = this.low; return this.sit ? 0.86 : (k < 1 ? lerp(1.64, 1.08, k) : lerp(1.08, 0.42, k - 1)) + this.perch; }

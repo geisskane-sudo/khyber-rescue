@@ -8,8 +8,10 @@ export interface P { x: number; z: number }
 export interface Post { name: string; role: 'leader' | 'radio' | 'sentry' | 'patrol' | 'yard'; route: P[]; /** yaw looked along at a post, and how far to either side */ face?: number; sweep?: number; wait: [number, number]; perch?: number; sit?: boolean; /** he never leaves this post, whatever happens */ keep?: boolean }
 /** a dog, or a herd of n goats, and how far they stray from their place */
 export interface Herd { kind: 'dog' | 'goats'; at: P; n: number; roam: number }
+/** someone who lives here: where he works (one place: he sits there), and the ground before his door */
+export interface Folk { name: string; route: P[]; home?: P }
 export interface Drop { name: string; at: P; rv: P; rvName: string; text: string }
-export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; beasts: Herd[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[] }
+export interface Compound extends MapResult { lamps: Lamp[]; posts: Post[]; beasts: Herd[]; folk: Folk[]; airmen: { x: number; z: number; yaw: number }[]; mast: P; flag: P; drops: Drop[]; reinforce: P; yard: P; crates: { x: number; z: number; yaw: number }[] }
 
 const at = (x: number, z: number): P => ({ x: FORT.x + x, z: FORT.z + z });
 export function buildCompound(): Compound {
@@ -46,6 +48,12 @@ export function buildCompound(): Compound {
       { kind: 'dog', at: { x: 52, z: 88 }, n: 1, roam: 18 }, { kind: 'dog', at: at(-9, 13), n: 1, roam: 10 },
       { kind: 'goats', at: { x: -395, z: 160 }, n: 9, roam: 16 }, { kind: 'dog', at: { x: -385, z: 172 }, n: 1, roam: 22 },
       { kind: 'goats', at: { x: 325, z: -106 }, n: 9, roam: 16 }, { kind: 'dog', at: { x: 316, z: -98 }, n: 1, roam: 22 },
+    ],
+    // (first places, as for the animals; every door is in the south wall)
+    folk: [
+      { name: 'A farmer', route: [{ x: 74, z: 120 }, { x: 40, z: 128 }, { x: 96, z: 84 }], home: { x: 67, z: 84.4 } }, { name: 'An old man', route: [{ x: 41, z: 84 }], home: { x: 37, z: 81.9 } }, { name: 'A boy\'s father', route: [{ x: 30, z: 40 }, { x: 14, z: 72 }, { x: -4, z: 60 }], home: { x: 12, z: 59.4 } },
+      { name: 'A farmer', route: [{ x: -150, z: 62 }, { x: -118, z: 20 }, { x: -170, z: 60 }], home: { x: -159.4, z: 4.8 } },
+      { name: 'A goatherd', route: [{ x: -388, z: 164 }] }, { name: 'A goatherd', route: [{ x: 318, z: -101 }] },
     ],
     drops: [
       { name: 'West', at: { x: -132, z: 276 }, rv: { x: -300, z: 250 }, rvName: 'the bend of the side valley', text: 'You come in on foot from the south-west, by the mouth of the side valley.' },
