@@ -25,7 +25,7 @@ export interface Task { id: 'confirm' | 'leader' | 'radio' | 'out'; text: string
 export const STEP = 1 / 60;
 export class World {
   map: Compound; space: Space; wind: Wind; pf: PathFinder; rng: Rng; time = 0; drop: Drop;
-  squad: Man[]; guards: Man[] = []; beasts: Beast[] = []; airmen: Man[]; who = 0; bullets: Bullet[] = []; events: GameEvent[] = []; says: Say[] = [];
+  squad: Man[]; guards: Man[] = []; beasts: Beast[] = []; /** chance for the animals, kept apart so that they do not disturb the rest */ wild = new Rng(1); airmen: Man[]; who = 0; bullets: Bullet[] = []; events: GameEvent[] = []; says: Say[] = [];
   input: Input = { f: 0, r: 0, run: false, yaw: 0, pitch: 0, aim: false, fire: false, steady: false };
   /** swing of the sights, rad */ sway = { x: 0, y: 0 };
   call: Call | null = null; private pending: { t: number; call: Call | null; text: string } | null = null;
@@ -51,7 +51,7 @@ export class World {
     for (let i = 1; i < this.guards.length; i++) { const a = this.guards[i - 1], b = this.guards[i]; if (a.post!.role === 'patrol' && a.name === b.name) { b.brain!.leg = a.brain!.leg; const p = b.post!.route[b.brain!.leg]; b.x = p.x; b.z = p.z; b.brain!.waitT = a.brain!.waitT + 0.8; } }
     this.airmen = this.map.airmen.map((a, i) => { const m = new Man('airman', i ? 'Navigator' : 'Pilot', a.x, a.z, 'ak'); m.sit = true; m.yaw = a.yaw; return m; });
     for (const m of this.all()) m.y = this.space.walkY(m.x, m.z);
-    this.beasts = stock(this);
+    this.wild = new Rng(setup.seed ^ 0x5eed); this.beasts = stock(this);
     this.tasks = [
       { id: 'confirm', text: 'Get eyes on the Old Fort and confirm the airmen are there', done: false },
       { id: 'leader', text: 'Kill the band\'s commander', done: false }, { id: 'radio', text: 'Kill the radio operator', done: false },
