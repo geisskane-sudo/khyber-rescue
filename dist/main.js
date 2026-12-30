@@ -1929,6 +1929,8 @@ function buildCompound() {
       { name: "A goatherd", route: [{ x: -388, z: 164 }] },
       { name: "A goatherd", route: [{ x: 318, z: -101 }] }
     ],
+    // (the valley road, from the head of the gorge to well south of the hamlet)
+    trucks: [{ road: Array.from({ length: 116 }, (_, i) => ({ x: trackX(-440 + i * 8), z: -440 + i * 8 })), crew: 3, wait: [60, 200] }],
     drops: [
       { name: "West", at: { x: -132, z: 276 }, rv: { x: -300, z: 250 }, rvName: "the bend of the side valley", text: "You come in on foot from the south-west, by the mouth of the side valley." },
       { name: "East", at: { x: 205, z: -66 }, rv: { x: 400, z: -116 }, rvName: "the head of the eastern valley", text: "You come in on foot from the south-east, by the lower end of the valley south of the long ridge." }
@@ -2650,6 +2652,7 @@ var Brain = class {
     this.pal = null;
     this.sector = -1;
     this.step = 0;
+    this.goalT = 0;
     this.flank = null;
     this.flankOf = null;
     this.calledT = -99;
@@ -2701,6 +2704,8 @@ var Man = class {
     this.brain = null;
     /** a man who lives here */
     this.civ = null;
+    /** the truck he is riding in */
+    this.ride = null;
     this.order = { kind: "follow", x: 0, z: 0, run: false };
     this.free = false;
     this.bandageT = 0;
@@ -2789,6 +2794,7 @@ function hear(w, x, z, far, near2, weight, from) {
     if (!g.alive) continue;
     const b = g.brain, d = Math.hypot(g.x - x, g.z - z);
     if (d > far) continue;
+    if (g.ride && (d > 250 || g.ride.speed > 2 && (weight > 1 || d > far * 0.4))) continue;
     if (weight > 1 && !from) {
       if (b.mood === "routine" && w.rng.next() < 0.35 * (1 - d / far) * weight / 2) {
         b.last = about(w, { x, z }, d * 0.15);
@@ -2812,7 +2818,7 @@ function hear(w, x, z, far, near2, weight, from) {
   }
 }
 function drawn(w, x, z, far, chance, most) {
-  const near2 = w.guards.filter((g) => g.alive && g.brain.mood === "routine").map((g) => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter((o) => o.d < far).sort((a, b) => a.d - b.d);
+  const near2 = w.guards.filter((g) => g.alive && !g.ride && g.brain.mood === "routine").map((g) => ({ g, d: Math.hypot(g.x - x, g.z - z) })).filter((o) => o.d < far).sort((a, b) => a.d - b.d);
   for (const { g, d } of near2) {
     if (most <= 0) return;
     if (w.rng.next() > chance * (1 - 0.5 * d / far)) continue;
@@ -2825,16 +2831,20 @@ function drawn(w, x, z, far, chance, most) {
 }
 function tip(w, p) {
   for (const g of w.guards) g.brain.wary = true;
-  const free = w.guards.filter((g) => g.alive && g.brain.mood === "routine" && !g.post.keep && g.post.role !== "leader" && g.post.role !== "radio").sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-  for (const g of free.slice(0, 4)) {
-    const b = g.brain;
-    g.sit = false;
-    b.last = about(w, p, 30);
-    b.lastT = w.time;
-    b.step = 0;
-    mood(g, "search", w);
-  }
+  const free = w.guards.filter((g) => g.alive && !g.ride && g.brain.mood === "routine" && !g.post.keep && g.post.role !== "leader" && g.post.role !== "radio").sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+  for (const g of free.slice(0, 4)) seek(w, g, p);
+  for (const t of w.trucks) t.send(about(w, p, 30));
 }
+function seek(w, g, p) {
+  const b = g.brain;
+  g.sit = false;
+  b.wary = true;
+  b.last = about(w, p, 30);
+  b.lastT = w.time;
+  b.step = 0;
+  mood(g, "search", w);
+}
+var glance = (w, g, dt) => look(w, g, dt);
 function raise(w, g, who, err) {
   const b = g.brain;
   if (who) {
@@ -2877,6 +2887,7 @@ function look(w, g, dt) {
     const dx = m.x - g.x, dz = m.z - g.z, d = Math.hypot(dx, dz), off = Math.abs(angleDiff(g.yaw, Math.atan2(dx, dz)));
     let far = base2 * m.show;
     for (const l of w.map.lamps) if (Math.hypot(l.x - m.x, l.z - m.z) < l.reach) far = Math.max(far, 260 * m.show);
+    for (const t of w.trucks) if (t.shines(m)) far = Math.max(far, 110 * m.show);
     if (w.time - m.shotT < 0.4 && w.setup.light !== "day") far = Math.max(far, 170);
     const cover = w.map.terrain.cover[w.map.terrain.idxAt(m.x, m.z)];
     if (m.low > 1.4) far *= 1 - cover * 0.6;
@@ -3133,9 +3144,9 @@ function hunt(w, g, dt) {
     return;
   }
   const off = Math.hypot(p.x - g.x, p.z - g.z) > 100;
-  if (off) b.moodT = w.time;
+  if (off && !b.step) b.moodT = w.time;
   b.flank = b.flankOf = b.cover = null;
-  const lead = pair(w, g), pal = b.pal, glance = (far) => {
+  const lead = pair(w, g), pal = b.pal, glance2 = (far) => {
     b.lookT -= dt;
     if (b.lookT <= 0) {
       b.lookT = 1.5;
@@ -3151,7 +3162,7 @@ function hunt(w, g, dt) {
       if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 3);
     } else {
       w.move(g, 0, 0, dt);
-      glance(2.4);
+      glance2(2.4);
     }
     return;
   }
@@ -3163,10 +3174,16 @@ function hunt(w, g, dt) {
     }
     b.goal = { x: q.x, z: q.z };
     b.waitT = 5 + w.rng.next() * 4;
+    b.goalT = w.time + (b.step ? 50 : 240);
+  }
+  if (w.time > b.goalT) {
+    b.goal = null;
+    b.step++;
+    return;
   }
   if (w.go(g, b.goal.x, b.goal.z, off && !b.step ? 3.2 : 2.1, dt, 3)) {
     b.waitT -= dt;
-    glance(2);
+    glance2(2);
     if (b.waitT <= 0) {
       b.goal = null;
       b.step++;
@@ -3229,6 +3246,11 @@ function shoot(w, g, at2, d, wild, dt, m) {
   if (g.cycleT) return;
   const e = g.eye();
   if (w.space.sight(e.x, e.y, e.z, at2.x, at2.y + 0.2, at2.z) < 0.05) return;
+  if (w.guards.some((o) => {
+    if (o === g || !o.alive) return false;
+    const x = o.x - g.x, z = o.z - g.z, f = (x * (at2.x - e.x) + z * (at2.z - e.z)) / Math.max(1, d);
+    return f > 0.3 && f < Math.min(d, 60) && Math.abs(x * (at2.z - e.z) - z * (at2.x - e.x)) / Math.max(1, d) < 0.45 + f * 0.012;
+  })) return;
   const dx = at2.x - e.x, dz = at2.z - e.z, across = m ? Math.abs(m.vx * dz - m.vz * dx) / Math.max(1, d) : 0, s = solveCache(g, d), err = (55e-4 + (w.setup.light === "night" ? 45e-4 : 0)) * wild * (1 + HURRY * Math.exp(-b.track / 2.2)) * (1 + across * 0.45) * (1 + Math.max(0, d - 100) / 120) * (1 + g.suppressed * 1.5);
   w.fire(g, Math.atan2(dx, dz) + w.rng.gauss() * err, Math.atan2(at2.y - e.y, d) + s + w.rng.gauss() * err * 0.7, null, true);
   if (--b.burst <= 0) b.burstT = 0.9 + w.rng.next() * 1.8 + d / 200;
@@ -3279,7 +3301,7 @@ function exposed(w, m, low) {
   const y = w.space.walkY(m.x, m.z);
   return threats(w, m).some((f) => open(w, f, m.x, y + TOP[low] - 0.1, m.z));
 }
-function seek(w, m, c, r) {
+function seek2(w, m, c, r) {
   const at2 = [{ x: m.x, z: m.z }];
   for (let d = 2; d <= r; d += 2) {
     const n = Math.min(20, 6 + d);
@@ -3403,7 +3425,7 @@ function mate(w, m, dt) {
     const again = m.cover && !m.closing && w.time - m.cover.t > 4 && w.time - m.dangerT < 1 && exposed(w, m, m.cover.low);
     if (!m.hunt && (m.settle || danger && (!m.cover || again))) {
       const c = o.kind === "hold" ? o : m;
-      seek(w, m, { x: c.x, z: c.z }, m.settle && !danger ? 8 : 14);
+      seek2(w, m, { x: c.x, z: c.z }, m.settle && !danger ? 8 : 14);
       m.settle = false;
       m.closing = true;
     }
@@ -3708,6 +3730,248 @@ function startle(w, x, z, far) {
     }
   }
 }
+
+// src/sim/trucks.ts
+var SEATS = [[0.38, 0.5, 0.35, 0], [-0.38, 0.5, 0.35, 0], [0.45, 0.78, -1.1, 1.3], [-0.45, 0.78, -1.6, -1.3]];
+var LONG = 2.45;
+var WIDE = 0.92;
+var Truck = class {
+  constructor(run, w) {
+    this.run = run;
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.speed = 0;
+    this.roll = 0;
+    this.lights = false;
+    /** the engine is wrecked */
+    this.dead = false;
+    this.hurt = 0;
+    this.crew = [];
+    this.way = 1;
+    this.at = 0;
+    this.len = [0];
+    this.halt = false;
+    this.call = null;
+    this.hum = 0;
+    this.stuck = 0;
+    for (let i = 1; i < run.road.length; i++) this.len.push(this.len[i - 1] + Math.hypot(run.road[i].x - run.road[i - 1].x, run.road[i].z - run.road[i - 1].z));
+    this.waitT = w.wild.range(...run.wait) * 0.5;
+    for (let i = 0; i < Math.min(run.crew, SEATS.length); i++) {
+      const m = new Man("guard", "Road patrol", run.road[0].x, run.road[0].z, "ak", { name: "Road patrol", role: "patrol", route: [{ ...run.road[0] }], wait: [4, 9] });
+      m.brain = new Brain();
+      m.brain.thinkT = w.wild.next() * 0.1;
+      m.ride = this;
+      m.sit = true;
+      this.crew.push(m);
+    }
+    this.place(w);
+    this.y = w.space.y(this.x, this.z);
+    this.seat();
+  }
+  get end() {
+    return this.len[this.len.length - 1];
+  }
+  point(s) {
+    const L = this.len, q = clamp(s, 0, this.end);
+    let i = 1;
+    while (i < L.length - 1 && L[i] < q) i++;
+    const k = (q - L[i - 1]) / Math.max(0.01, L[i] - L[i - 1]), a = this.run.road[i - 1], b = this.run.road[i];
+    return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
+  }
+  place(w) {
+    const f = this.point(this.at + this.way * 1.6), b = this.point(this.at - this.way * 1.6);
+    this.x = (f.x + b.x) / 2;
+    this.z = (f.z + b.z) / 2;
+    if (Math.hypot(f.x - b.x, f.z - b.z) > 0.5) this.yaw = Math.atan2(f.x - b.x, f.z - b.z);
+    const s = Math.sin(this.yaw) * 1.5, c = Math.cos(this.yaw) * 1.5, u = w.space.y(this.x + s, this.z + c), d = w.space.y(this.x - s, this.z - c);
+    this.pitch = Math.atan2(u - d, 3);
+    this.y = (u + d) / 2;
+  }
+  /** a point given left, up and forward of the middle of the truck */
+  out(l, u, f) {
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    return { x: this.x + c * l + s * f, y: this.y + u + Math.sin(this.pitch) * f, z: this.z - s * l + c * f };
+  }
+  seat() {
+    this.crew.forEach((m, i) => {
+      if (m.ride !== this) return;
+      const p = this.out(SEATS[i][0], SEATS[i][1], SEATS[i][2]);
+      m.x = p.x;
+      m.y = p.y;
+      m.z = p.z;
+      m.sit = true;
+      m.speed = m.vx = m.vz = 0;
+      m.stance = 0;
+    });
+  }
+  /** how far (x, z) lies ahead and to the side */
+  local(x, z) {
+    const dx = x - this.x, dz = z - this.z, s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    return { f: dx * s + dz * c, l: dx * c - dz * s };
+  }
+  /** do the headlamps fall on this man? */
+  shines(m) {
+    if (!this.lights) return false;
+    const q = this.local(m.x, m.z);
+    return q.f > 1 && q.f < 95 && Math.abs(q.l) < 1.5 + q.f * 0.3;
+  }
+  /** the share of the line a→b at which it strikes the bodywork; null if it does not. The windows and the open back stop nothing */
+  struck(a, b) {
+    if (Math.abs(a.x - this.x) > 25 || Math.abs(a.z - this.z) > 25) return null;
+    const p = this.local(a.x, a.z), q = this.local(b.x, b.z);
+    let t0 = 0, t1 = 1;
+    for (const [u, v, lo, hi] of [[p.l, q.l, -WIDE, WIDE], [p.f, q.f, -LONG, LONG], [a.y - this.y, b.y - this.y, 0.35, 1.02]]) {
+      const d = v - u;
+      if (Math.abs(d) < 1e-9) {
+        if (u < lo || u > hi) return null;
+        continue;
+      }
+      const x = (lo - u) / d, y = (hi - u) / d;
+      t0 = Math.max(t0, Math.min(x, y));
+      t1 = Math.min(t1, Math.max(x, y));
+    }
+    return t0 < t1 ? { t: t0, f: p.f + (q.f - p.f) * t0 } : null;
+  }
+  /** a bullet in the engine: one from the rifle is enough */
+  hit(damage, f) {
+    if (f > 0.9) {
+      this.hurt += damage;
+      if (this.hurt > 130) this.dead = true;
+    }
+  }
+  /** nobody walks through it */
+  push(m) {
+    const q = this.local(m.x, m.z), ol = WIDE + 0.32 - Math.abs(q.l), of = LONG + 0.32 - Math.abs(q.f);
+    if (ol <= 0 || of <= 0) return;
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), [l, f] = ol < of ? [Math.sign(q.l || 1) * ol, 0] : [0, Math.sign(q.f || 1) * of];
+    m.x += c * l + s * f;
+    m.z += -s * l + c * f;
+  }
+  /** word has come of strangers near p: go to the nearest place on the road and search from there */
+  send(p) {
+    if (this.dead || !this.crew.some((m) => m.alive && m.ride === this)) return;
+    let best = 1e9, s = 0;
+    for (let q = 0; q <= this.end; q += 8) {
+      const r = this.point(q), d = Math.hypot(r.x - p.x, r.z - p.z);
+      if (d < best) {
+        best = d;
+        s = q;
+      }
+    }
+    if (best < 350) {
+      this.call = { s, p: { ...p } };
+      this.waitT = 0;
+    }
+  }
+  step(w, dt) {
+    const riders = this.crew.filter((m) => m.ride === this), aboard = riders.filter((m) => m.alive);
+    this.hum -= dt;
+    for (const m of riders) if (!m.alive) {
+      m.ride = null;
+      m.sit = false;
+      const p = this.out(Math.sign(SEATS[this.crew.indexOf(m)][0]) * 1.7, 0, SEATS[this.crew.indexOf(m)][2]);
+      m.x = p.x;
+      m.z = p.z;
+      w.space.push(m, 0.35);
+      m.y = w.space.walkY(m.x, m.z);
+      for (const o of aboard) raise(w, o, null, 0);
+    }
+    if (aboard.some((m) => m.brain.mood !== "routine") || this.dead && aboard.length) this.halt = true;
+    let want = 0;
+    if (aboard.length && !this.halt) {
+      if (this.call) this.way = this.call.s > this.at ? 1 : -1;
+      const left = this.call ? Math.abs(this.call.s - this.at) : this.way > 0 ? this.end - this.at : this.at;
+      if (left < 1.5) {
+        if (this.call) {
+          if (this.speed < 0.6) {
+            const p = this.call.p;
+            this.call = null;
+            this.down(w, p);
+            return;
+          }
+        } else {
+          this.way = -this.way;
+          this.waitT = w.wild.range(...this.run.wait);
+        }
+      } else if (this.waitT > 0) this.waitT -= dt;
+      else want = Math.min(this.call ? 10 : 7, Math.sqrt(2 * 2.2 * left));
+      if (want && this.ahead(w)) {
+        want = 0;
+        if ((this.stuck += dt) > 12) this.halt = true;
+      } else this.stuck = 0;
+    }
+    this.speed += clamp(want - this.speed, -dt * (this.halt || !want ? 6 : 2.5), dt * 1.8);
+    if (this.speed < 0.02) this.speed = 0;
+    this.lights = (want > 0 || this.speed > 0.1) && w.setup.light !== "day" && !this.dead;
+    if (this.speed) {
+      const x = this.x, z = this.z;
+      this.at = clamp(this.at + this.way * this.speed * dt, 0, this.end);
+      this.place(w);
+      this.roll += Math.hypot(this.x - x, this.z - z) / 0.36;
+      for (const m of w.all()) if (m.alive && !m.ride) this.push(m);
+    }
+    if ((want > 0 || this.speed > 0.1) && !this.dead && this.hum <= 0) {
+      this.hum = 0.16;
+      w.emit({ type: "engine", x: this.x, y: this.y + 1, z: this.z, k: 0.55 + 0.45 * this.speed / 10 });
+    }
+    this.seat();
+    if (this.halt && this.speed < 0.4 && aboard.length) {
+      this.down(w, null);
+      return;
+    }
+    for (const m of aboard) {
+      const i = this.crew.indexOf(m), y = this.yaw + SEATS[i][3] + Math.sin(w.time * 0.5 + i * 2) * 0.6;
+      m.yaw += angleDiff(m.yaw, y) * Math.min(1, dt * 3);
+      m.brain.thinkT -= dt;
+      if (m.brain.thinkT <= 0) {
+        m.brain.thinkT = 0.1;
+        glance(w, m, 0.1);
+      }
+    }
+    if (!aboard.length && !this.dead) {
+      const on = this.crew.filter((m) => m.alive);
+      if (on.length && on.every((m) => m.brain.mood === "routine" && Math.hypot(m.x - this.x, m.z - this.z) < 4.5)) {
+        for (const m of on) {
+          m.ride = this;
+          m.path = [];
+          m.aim = false;
+        }
+        this.halt = false;
+        this.waitT = 5;
+        this.seat();
+      }
+    }
+  }
+  ahead(w) {
+    for (const m of [...w.all(), ...w.beasts]) {
+      if (!m.alive || m.ride) continue;
+      const q = this.local(m.x, m.z);
+      if (q.f > 0 && q.f < 3.5 + this.speed * 0.9 && Math.abs(q.l) < 1.5) return true;
+    }
+    return false;
+  }
+  /** down they get, two to a side, and look for p, or for whatever stopped them */
+  down(w, p) {
+    this.halt = false;
+    const known = p ?? this.crew.find((m) => m.alive && m.brain.last)?.brain.last ?? null;
+    this.crew.forEach((m, i) => {
+      if (m.ride !== this || !m.alive) return;
+      m.ride = null;
+      m.sit = false;
+      const s = Math.sign(SEATS[i][0]), q = this.out(s * 1.6, 0, SEATS[i][2]);
+      m.x = q.x;
+      m.z = q.z;
+      w.space.push(m, 0.35);
+      m.y = w.space.walkY(m.x, m.z);
+      m.path = [];
+      m.post.route = [this.out(s * 1.9, 0, SEATS[i][2])];
+      if (m.brain.mood === "routine" || m.brain.mood === "suspicious" && known) seek(w, m, known ?? m);
+    });
+  }
+};
 
 // src/sim/folk.ts
 var CALLS = { freeze: 0.2, run: 0.45, fuss: 0.6, calm: 0.05 };
@@ -4117,6 +4381,7 @@ var World = class {
     this.wild = new Rng(1);
     /** the people who live here; you may be tying one's hands */
     this.folk = [];
+    this.trucks = [];
     this.cuffing = null;
     this.who = 0;
     this.bullets = [];
@@ -4202,6 +4467,8 @@ var World = class {
     this.wild = new Rng(setup.seed ^ 24301);
     this.beasts = stock(this);
     this.folk = settle2(this);
+    this.trucks = this.map.trucks.map((r) => new Truck(r, this));
+    for (const t of this.trucks) this.guards.push(...t.crew);
     this.tasks = [
       { id: "confirm", text: "Get eyes on the Old Fort and confirm the airmen are there", done: false },
       { id: "leader", text: "Kill the band's commander", done: false },
@@ -4278,11 +4545,12 @@ var World = class {
       spot(this);
     }
     for (const m of this.squad) if (m !== this.me && m.alive) mate(this, m, dt);
-    for (const g of this.guards) if (g.alive) think(this, g, dt);
+    for (const g of this.guards) if (g.alive && !g.ride) think(this, g, dt);
     for (const m of this.all()) this.live(m, dt);
     for (const b of this.beasts) b.step(this, dt);
     for (const f of this.folk) if (f.alive) live(this, f, dt);
     tie(this, dt);
+    for (const t of this.trucks) t.step(this, dt);
     this.flight(dt);
     this.mission(dt);
     if (this.pending && this.time >= this.pending.t) {
@@ -4466,6 +4734,7 @@ var World = class {
     } else if (ok(nx, m.z)) m.x = nx;
     else if (ok(m.x, nz)) m.z = nz;
     this.space.push(m, 0.32);
+    for (const t2 of this.trucks) t2.push(m);
     m.speed = Math.hypot(m.x - ox, m.z - oz) / dt;
     if (m.speed > 0.4) m.way = Math.atan2(m.x - ox, m.z - oz);
     m.phase += m.speed * dt / (m.speed > 3 ? 1.25 : 0.72) * Math.PI;
@@ -4623,6 +4892,21 @@ var World = class {
             beast = q;
           }
         }
+        const metal = this.trucks.map((t) => ({ t, k: t.struck(p, b) })).find((o) => o.k && o.k.t <= end);
+        if (metal) {
+          end = metal.k.t;
+          struck = null;
+          beast = null;
+          metal.t.hit(b.w.damage, metal.k.f);
+          live2 = false;
+          this.emit({ type: "spark", x: p.x + (b.x - p.x) * end, y: p.y + (b.y - p.y) * end, z: p.z + (b.z - p.z) * end });
+          if (b.by.squad) {
+            for (const g of metal.t.crew) if (g.alive) {
+              g.brain.nerve += 1;
+              hear(this, g.x, g.z, 1, 0, 1, { x: b.ox, z: b.oz });
+            }
+          }
+        }
         if (b.aimAt) {
           const t = b.aimAt.man?.alive ? b.aimAt.man.chest() : b.aimAt.p, a = approach(p, b, t, t);
           if (!b.best || a.d < b.best.d) {
@@ -4642,7 +4926,7 @@ var World = class {
           const x = p.x + (b.x - p.x) * end, y = p.y + (b.y - p.y) * end, z = p.z + (b.z - p.z) * end;
           this.wound(struck, b, part);
           this.emit({ type: "blood", x, y, z });
-        } else if (h) {
+        } else if (h && !metal) {
           live2 = false;
           this.emit({ type: h.kind === "ground" ? "dust" : "spark", x: h.x, y: h.y, z: h.z, k: b.w.id === "rifle" ? 1.6 : 1 });
           if (b.by.squad) {
@@ -5020,17 +5304,18 @@ function attempt(g, r, want) {
   if (r.chance(0.6)) beasts2.push({ kind: "dog", at: S3.yard, n: 1, roam: 10 });
   const folk = g.map.folk.filter((f) => f.route.every((q) => D(q, start) > 150));
   const crates = [...S3.crates, ...O ? O.crates : []], two = O ? r.chance(0.5) ? [S3.name, O.name] : [O.name, S3.name] : null;
+  const trucks2 = r.chance(0.75) ? g.map.trucks.map((q) => D(q.road[0], start) < D(q.road[q.road.length - 1], start) ? { ...q, road: [...q.road].reverse() } : q) : [];
   return {
     place: id,
     other,
     either: two ? `Find out where the band is: ${two[0]}, or ${two[1]}` : "",
-    layout: { lamps, posts, airmen: [], mast: { x: set2.p.x - 1, z: set2.p.z - 1.5 }, flag: S3.flag, drops: [drop], reinforce: getDown(S3.c, end), yard: S3.yard, crates, shelter: S3.shelter, at: S3.at, beasts: beasts2, folk },
+    layout: { lamps, posts, airmen: [], mast: { x: set2.p.x - 1, z: set2.p.z - 1.5 }, flag: S3.flag, drops: [drop], reinforce: getDown(S3.c, end), yard: S3.yard, crates, shelter: S3.shelter, at: S3.at, beasts: beasts2, folk, trucks: trucks2 },
     brief: [
       { h: "Your task", t: "Kill the band's commander and its radio operator, then bring all your men out." },
       { h: "Where", t: two ? `They are at one of two places: ${two[0]}, or ${two[1]}. Find out which. A few men hold the other.` : `They are at ${S3.name}${id === "farm" || id === "camp" ? `, ${whereabouts(g.map, S3.c)}` : ""}.` },
       { h: "The way in", t: drop.text },
       { h: "The way out", t: `Make for the ring on your map, ${whereabouts(g.map, out)}.` },
-      { h: "The enemy", t: `${men < 11 ? "About ten men" : "A dozen men or more"}, some of them on patrol round about. If the radio operator calls for help, expect it up the road from the ${said}.` }
+      { h: "The enemy", t: `${men < 11 ? "About ten men" : "A dozen men or more"}, some of them on patrol round about. If the radio operator calls for help, expect it up the road from the ${said}. They have a truck, which may be out on the valley road.` }
     ]
   };
 }
@@ -7118,6 +7403,65 @@ function one(data, b, w) {
   else seg(3, [0, y + 0.1, -0.4], [0, y + 0.2, -0.46], 0.022, 0.022, dark);
 }
 
+// src/render/trucks.ts
+function trucks(data, fine, w, near2) {
+  for (const t of w.trucks) one2(near2(t) ? fine : data, t);
+}
+function one2(data, t) {
+  const s = Math.sin(t.yaw), c = Math.cos(t.yaw), q = Math.cos(t.pitch), k = Math.sin(t.pitch), l = [c, 0, -s], f = [s * q, k, c * q], u = [-s * k, q, -c * k];
+  const at2 = (p) => [0, 1, 2].map((i) => [t.x, t.y, t.z][i] + l[i] * p[0] + u[i] * p[1] + f[i] * p[2]), mul = (a, m) => [a[0] * m, a[1] * m, a[2] * m];
+  const put2 = (n, x, y, z, o, col, stuff) => {
+    const d = data[n], i = d.push();
+    d.arr.set([x[0], y[0], z[0], o[0], x[1], y[1], z[1], o[1], x[2], y[2], z[2], o[2], col[0], col[1], col[2], stuff], i);
+  };
+  const box = (p, r, col, stuff = 5, lean = 0) => {
+    const cs = Math.cos(lean), sn = Math.sin(lean), U = [0, 1, 2].map((i) => u[i] * cs + f[i] * sn), W2 = [0, 1, 2].map((i) => f[i] * cs - u[i] * sn);
+    put2(2, mul(l, r[0]), mul(U, r[1]), mul(W2, r[2]), at2(p), col, stuff);
+  };
+  const rod = (a, b, r, col, stuff = 3) => {
+    const A = at2(a), B = at2(b), y = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], n = mul(y, 1 / Math.hypot(...y)), g = Math.abs(n[0] * l[0] + n[1] * l[1] + n[2] * l[2]) > 0.9 ? f : l, X = [n[1] * g[2] - n[2] * g[1], n[2] * g[0] - n[0] * g[2], n[0] * g[1] - n[1] * g[0]], m = Math.hypot(...X), x = mul(X, 1 / m), z = [x[1] * n[2] - x[2] * n[1], x[2] * n[0] - x[0] * n[2], x[0] * n[1] - x[1] * n[0]];
+    put2(0, mul(x, r), y, mul(z, r), A, col, stuff);
+  };
+  const paint = [0.62, 0.6, 0.54], low = [0.45, 0.4, 0.31], dark = [0.07, 0.07, 0.075];
+  box([0, 0.48, 0], [1.5, 0.16, 4.7], dark);
+  box([0, 0.72, 1.72], [1.76, 0.5, 1.4], paint);
+  box([0, 0.99, 1.68], [1.6, 0.07, 1.3], paint);
+  box([0, 0.7, 0.35], [1.8, 0.56, 1.55], paint);
+  box([0, 0.5, 0.35], [1.82, 0.12, 1.56], low);
+  box([0, 1.6, 0.18], [1.5, 0.06, 1.15], paint);
+  for (const x of [1, -1]) {
+    rod([x * 0.82, 0.97, 1.06], [x * 0.72, 1.58, 0.72], 0.035, paint, 5);
+    rod([x * 0.82, 0.97, -0.38], [x * 0.73, 1.58, -0.36], 0.045, paint, 5);
+    rod([x * 0.83, 0.97, 0.28], [x * 0.74, 1.58, 0.2], 0.03, paint, 5);
+    box([x * 0.95, 1.06, 0.92], [0.16, 0.13, 0.05], dark);
+    box([x * 0.905, 0.84, 0.05], [0.02, 0.03, 0.16], dark);
+  }
+  box([0, 0.62, -1.4], [1.7, 0.06, 1.95], low);
+  for (const x of [1, -1]) box([x * 0.86, 0.8, -1.4], [0.07, 0.42, 1.95], paint);
+  box([0, 0.8, -2.36], [1.76, 0.42, 0.06], paint);
+  box([0, 0.82, -0.45], [1.7, 0.46, 0.05], paint);
+  rod([-0.72, 1.45, -0.5], [0.72, 1.45, -0.5], 0.03, dark);
+  for (const x of [1, -1]) rod([x * 0.72, 0.8, -0.5], [x * 0.72, 1.45, -0.5], 0.03, dark);
+  box([0, 0.78, 2.43], [1.1, 0.2, 0.03], dark);
+  box([0, 0.5, 2.45], [1.8, 0.16, 0.12], low);
+  box([0, 0.5, -2.45], [1.7, 0.12, 0.1], dark);
+  box([0, 0.97, 1], [1.5, 0.05, 0.1], dark);
+  rod([0.38, 1, 0.78], [0.38, 1.06, 0.72], 0.17, dark, 5);
+  for (const x of [1, -1]) {
+    const on = t.lights;
+    box([x * 0.7, 0.8, 2.435], [0.28, 0.17, 0.04], on ? [3, 2.8, 2.2] : [0.5, 0.5, 0.48], on ? 2 : 6);
+    box([x * 0.79, 0.85, -2.4], [0.14, 0.2, 0.03], on ? [0.9, 0.05, 0.03] : [0.3, 0.03, 0.03], on ? 2 : 5);
+  }
+  for (const x of [1, -1]) for (const z of [1.5, -1.45]) {
+    rod([x * 0.68, 0.36, z], [x * 0.93, 0.36, z], 0.36, [0.055, 0.052, 0.05], 0);
+    rod([x * 0.9, 0.36, z], [x * 0.945, 0.36, z], 0.19, [0.42, 0.41, 0.39]);
+    for (let i = 0; i < 3; i++) {
+      const a = t.roll + i * 1.047, y = Math.cos(a) * 0.15, h = Math.sin(a) * 0.15;
+      rod([x * 0.95, 0.36 + y, z + h], [x * 0.95, 0.36 - y, z - h], 0.018, dark);
+    }
+  }
+}
+
 // src/render/bodies.ts
 var LIMB_ATTR = [{ loc: 0, size: 3 }, { loc: 1, size: 3 }, { loc: 2, size: 4 }];
 var LIMB_INST = [{ loc: 4, size: 4 }, { loc: 5, size: 4 }, { loc: 6, size: 4 }, { loc: 7, size: 4 }];
@@ -7347,6 +7691,7 @@ var Bodies = class {
       this.man(m, w, dt);
     }
     this.to = this.data;
+    trucks(this.data, this.fine, w, (t) => Math.hypot(t.x - cam.ex, t.y - cam.ey, t.z - cam.ez) < near2 * 2);
     beasts(this.data, this.fine, w, (b) => Math.hypot(b.x - cam.ex, b.y - cam.ey, b.z - cam.ez) < near2);
     {
       const p2 = w.map.flag, y = w.space.t.heightAt(p2.x, p2.z), v = w.wind.at(p2.x, p2.z, 6, w.time), s = Math.hypot(v.x, v.z), u = [v.x / s, 0, v.z / s], lift = clamp(s / 7, 0.05, 1);
@@ -8497,9 +8842,17 @@ var Renderer = class {
       this.lampU.set([l.x, t.heightAt(l.x, l.z) + l.up + (l.fire ? 0.5 : 0), l.z, l.reach], i * 4);
       this.lampPow[i] = l.power * f * (day ? 0.15 : v.nv ? 0.34 : 1);
     });
+    {
+      const i = w.map.lamps.length, tr = w.trucks.find((q) => q.lights);
+      if (tr && !day && i < LAMPS - 1) {
+        const p = tr.out(0, 1.6, 9);
+        this.lampU.set([p.x, p.y, p.z, 22], i * 4);
+        this.lampPow[i] = v.nv ? 0.9 : 2.2;
+      }
+    }
     const flash = this.puffs.flash;
     if (flash && !day) {
-      const i = Math.min(LAMPS - 1, w.map.lamps.length);
+      const i = LAMPS - 1;
       this.lampU.set([flash.x, flash.y, flash.z, 14], i * 4);
       this.lampPow[i] = flash.k * (v.nv ? 0.8 : 1.6);
     }
@@ -9511,6 +9864,12 @@ var Sound = class {
       case "bleat": {
         const g = 0.4 * (e.k ?? 1) / (1 + d / 35), b = 430 + Math.random() * 130;
         for (let i = 0; i < 7; i++) this.tone(b * (i % 2 ? 1.06 : 0.97), b * 0.95, 0.075, g * (1 - i * 0.09), late + i * 0.07, pan, "sawtooth", 1300);
+        break;
+      }
+      case "engine": {
+        const k = e.k ?? 1, g = 0.3 * k / (1 + d / 45);
+        this.tone(46 + k * 34, 45 + k * 34, 0.3, g, late, pan, "sawtooth", 130);
+        this.noise(240 + k * 160, 0.7, 0.32, g * 0.5, late, pan, "lowpass", 200);
         break;
       }
       case "radio":
