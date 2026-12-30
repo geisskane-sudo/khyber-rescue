@@ -258,13 +258,13 @@ var Terrain = class {
     return best;
   }
   /** a point lies inside (or within `pad` m of) a wall, house or other structure */
-  insideBox(x, z, pad = 0.3) {
+  insideBox(x, z, pad2 = 0.3) {
     let hit = null;
     this.boxesNear(x, z, 1, (b) => {
       if (hit) return;
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
       const lx = (x - b.x) * c - (z - b.z) * s, lz = (x - b.x) * s + (z - b.z) * c;
-      if (Math.abs(lx) <= b.w / 2 + pad && Math.abs(lz) <= b.d / 2 + pad) hit = b;
+      if (Math.abs(lx) <= b.w / 2 + pad2 && Math.abs(lz) <= b.d / 2 + pad2) hit = b;
     });
     return hit;
   }
@@ -334,7 +334,7 @@ var Terrain = class {
   }
   /** the high wall that a straight step or line from a to b would cross, if any. Reckoned from the wall itself, not the grid,
    *  so that a gateway is as wide as it is built; `pad` keeps the line that far (m) clear of the wall's ends */
-  highWallBetween(ax, az, bx, bz, pad = 0.1) {
+  highWallBetween(ax, az, bx, bz, pad2 = 0.1) {
     const d = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(d / 3));
     let hit = null, px = ax, pz = az, pn = this.nearHigh[this.idxAt(ax, az)];
     for (let k = 1; k <= n && !hit; k++) {
@@ -344,7 +344,7 @@ var Terrain = class {
         const c = Math.cos(b.yaw), s = Math.sin(b.yaw), z0 = (px - b.x) * s + (pz - b.z) * c, z1 = (x - b.x) * s + (z - b.z) * c;
         if (z0 > 0 === z1 > 0) return;
         const t = z0 / (z0 - z1), lx = (px + (x - px) * t - b.x) * c - (pz + (z - pz) * t - b.z) * s;
-        if (Math.abs(lx) <= b.w / 2 + pad) hit = b;
+        if (Math.abs(lx) <= b.w / 2 + pad2) hit = b;
       });
       px = x;
       pz = z;
@@ -655,7 +655,7 @@ function addRockFields(t, seed, amount = 1) {
   if (amount <= 0) return;
   const rng = new Rng(seed * 131 + 7), { nx, nz, res } = t;
   const ok = (x, z) => t.inBounds(x, z, 4) && !NO_ROCK.has(t.groundAt(x, z)) && !t.isSolid(x, z) && t.block[t.idxAt(x, z)] <= 0;
-  const put = (x, z, s) => {
+  const put2 = (x, z, s) => {
     if (ok(x, z)) t.rocks.push({ x, z, s, yaw: rng.range(0, 6.28) });
   };
   for (let j = 3; j < nz - 3; j++) for (let i = 3; i < nx - 3; i++) {
@@ -668,18 +668,18 @@ function addRockFields(t, seed, amount = 1) {
       if ((t.ground[k] === 2 /* Cliff */ || t.sheer[k]) && t.heights[k] > h + 3) face = true;
     }
     if (face && t.slopeAt(x, z) < 0.9 && rng.chance(0.12 * amount)) {
-      put(x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.5, 2.2));
+      put2(x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.5, 2.2));
       continue;
     }
     if ((g === 6 /* Gravel */ || g === 17 /* Nullah */) && rng.chance(0.05 * amount)) {
-      put(x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.35, 0.9));
+      put2(x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.35, 0.9));
       continue;
     }
     if (g !== 3 /* Track */ && rng.chance(0.02 * amount)) {
       let track = false;
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (t.ground[(j + dj) * nx + i + di] === 3 /* Track */) track = true;
       if (track) {
-        put(x + rng.range(-1.5, 1.5), z + rng.range(-1.5, 1.5), rng.range(0.35, 0.75));
+        put2(x + rng.range(-1.5, 1.5), z + rng.range(-1.5, 1.5), rng.range(0.35, 0.75));
         continue;
       }
     }
@@ -688,7 +688,7 @@ function addRockFields(t, seed, amount = 1) {
       for (let a = 0; a < 8; a++) ring += t.heightAt(x + Math.cos(a * 0.785) * 30, z + Math.sin(a * 0.785) * 30);
       if (h - ring / 8 > 5 && t.slopeAt(x, z) < 0.7) {
         const n = rng.int(3, 6);
-        for (let k = 0; k < n; k++) put(x + rng.range(-6, 6), z + rng.range(-6, 6), rng.range(1.3, 3.4));
+        for (let k = 0; k < n; k++) put2(x + rng.range(-6, 6), z + rng.range(-6, 6), rng.range(1.3, 3.4));
       }
     }
   }
@@ -1138,13 +1138,13 @@ function addFieldPatchwork(t, o) {
   for (let i = 0; i < field.length; i++) field[i] = isFieldish(t.ground[i]) ? 1 : 0;
   const built = new Uint8Array(nx * nz);
   for (const b of t.boxes) {
-    const pad = b.kind === "house" || b.kind === "tower" ? 8 : b.kind === "wall" ? 4 : 0;
-    if (!pad) continue;
-    const R = Math.hypot(b.w, b.d) / 2 + pad, c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    const pad2 = b.kind === "house" || b.kind === "tower" ? 8 : b.kind === "wall" ? 4 : 0;
+    if (!pad2) continue;
+    const R = Math.hypot(b.w, b.d) / 2 + pad2, c = Math.cos(b.yaw), s = Math.sin(b.yaw);
     for (let z = b.z - R; z <= b.z + R; z += res) for (let x = b.x - R; x <= b.x + R; x += res) {
       if (!t.inBounds(x, z)) continue;
       const dx = x - b.x, dz = z - b.z, u = dx * c - dz * s, v = dx * s + dz * c;
-      if (Math.abs(u) <= b.w / 2 + pad && Math.abs(v) <= b.d / 2 + pad) built[t.idxAt(x, z)] = 1;
+      if (Math.abs(u) <= b.w / 2 + pad2 && Math.abs(v) <= b.d / 2 + pad2) built[t.idxAt(x, z)] = 1;
     }
   }
   const comp = new Int32Array(nx * nz).fill(-1), clusters = [];
@@ -1512,7 +1512,7 @@ function placeQalas(t, o, count, keep, area) {
   if (placed.length) clearClutter(t);
 }
 function clearClutter(t) {
-  const inQala = (x, z, pad) => t.qalas.some((q) => Math.hypot(x - q.x, z - q.z) < q.r + pad);
+  const inQala = (x, z, pad2) => t.qalas.some((q) => Math.hypot(x - q.x, z - q.z) < q.r + pad2);
   const cleared = (x, z) => t.groundAt(x, z) === 4 /* Field */;
   t.rocks = t.rocks.filter((r) => !inQala(r.x, r.z, 4) && !cleared(r.x, r.z));
   const removed = t.trees.filter((tr) => inQala(tr.x, tr.z, tr.r + 2) || tr.kind === "scrub" && cleared(tr.x, tr.z));
@@ -3181,8 +3181,8 @@ var World = class {
   emit(e) {
     if (this.events.length < 200) this.events.push(e);
   }
-  say(who, text, kind = "radio") {
-    this.says.push({ who, text, t: this.time, kind });
+  say(who, text2, kind = "radio") {
+    this.says.push({ who, text: text2, t: this.time, kind });
     if (this.says.length > 40) this.says.shift();
   }
   /** does either man see this, well enough to speak of it? */
@@ -3228,10 +3228,10 @@ var World = class {
     const t = this.time;
     this.sway.x = amp * (Math.sin(t * 1.1) + 0.6 * Math.sin(t * 2.37 + 1) + 0.2 * Math.sin(t * 6.1));
     this.sway.y = amp * (Math.sin(t * 0.83 + 2) + 0.7 * Math.sin(t * 1.9) + 0.2 * Math.sin(t * 7.3));
-    const press = q.fire && !this.held;
+    const press2 = q.fire && !this.held;
     this.held = q.fire;
-    if (q.fire && (press || m.weapon.auto)) {
-      if (m.mag <= 0 && press && !m.reloadT) {
+    if (q.fire && (press2 || m.weapon.auto)) {
+      if (m.mag <= 0 && press2 && !m.reloadT) {
         this.emit({ type: "dry", x: m.x, y: m.y + 1, z: m.z, mine: true });
         this.reload(m);
       } else if (this.ready(m) && !run) {
@@ -3562,10 +3562,10 @@ var World = class {
     if (r > 0.12) w.push(`${r.toFixed(1)} ${b.best.right > 0 ? "right" : "left"}`);
     this.later(`Miss. ${w.length ? w.join(", ") + "." : "Just off him."}`);
   }
-  later(text) {
+  later(text2) {
     if (this.time - this.saidT > 0.5) {
       this.saidT = this.time;
-      this.say("Spotter", text);
+      this.say("Spotter", text2);
     }
   }
   wound(m, b, part) {
@@ -3643,8 +3643,8 @@ var World = class {
       this.emit({ type: "click", x: m.x, y: m.y, z: m.z, mine: true });
       return;
     }
-    const W = Math.abs(call.wind), text = `${Math.round(call.range)} metres. Up ${call.up.toFixed(1)}. ${W < 0.1 ? "No wind to speak of." : `Wind from the ${call.wind < 0 ? "left, hold left" : "right, hold right"} ${W.toFixed(1)}.`}`;
-    this.pending = { t: this.time + 1.7, call, text };
+    const W = Math.abs(call.wind), text2 = `${Math.round(call.range)} metres. Up ${call.up.toFixed(1)}. ${W < 0.1 ? "No wind to speak of." : `Wind from the ${call.wind < 0 ? "left, hold left" : "right, hold right"} ${W.toFixed(1)}.`}`;
+    this.pending = { t: this.time + 1.7, call, text: text2 };
   }
   across(from, p, v) {
     const D2 = Math.hypot(p.x - from.x, p.z - from.z) || 1;
@@ -3746,8 +3746,8 @@ var World = class {
       this.end(true, alive.length === 2 ? "The band has lost its commander and its radio, the airmen are found, and both men are out. The way is clear for the rescue." : "The way is clear for the rescue, but only one of you came back.");
     }
   }
-  end(won, text) {
-    if (!this.result) this.result = { won, text };
+  end(won, text2) {
+    if (!this.result) this.result = { won, text: text2 };
   }
 };
 
@@ -5334,7 +5334,7 @@ var Puffs = class {
     for (const p of this.list) L.push({ d: (p.x - cam.ex) ** 2 + (p.z - cam.ez) ** 2, p });
     L.sort((a, b) => b.d - a.d);
     let n = 0;
-    const put = (x, y, z, s, r, g, b, a, seed) => {
+    const put2 = (x, y, z, s, r, g, b, a, seed) => {
       if (n < 4e3) {
         o.set([x, y, z, s, r + seed * 4, g, b, a], n * 8);
         n++;
@@ -5344,10 +5344,10 @@ var Puffs = class {
       const k = p.t / p.life, s = p.s0 + (p.s1 - p.s0) * Math.sqrt(k);
       let a = p.a * (p.glow ? 1 - k * 0.6 : Math.min(1, k * 8) * (1 - k));
       if (!p.glow) a *= Math.min(1, Math.sqrt(d) / (s * 1.5 + 0.4));
-      put(p.x, p.y, p.z, s, p.r, p.g, p.b, p.glow ? 2 + Math.min(0.99, a) : a, p.seed);
+      put2(p.x, p.y, p.z, s, p.r, p.g, p.b, p.glow ? 2 + Math.min(0.99, a) : a, p.seed);
     }
-    for (const b of w.bullets) if (b.tracer) for (let i = 0; i < 5; i++) put(b.x - b.vx * i * 11e-4, b.y - b.vy * i * 11e-4, b.z - b.vz * i * 11e-4, 0.14, 0.6, 1, 0.45, 2.9 - i * 0.12, 0);
-    for (const l of w.map.lamps) if (!l.fire) put(l.x, this.t.heightAt(l.x, l.z) + l.up, l.z, 0.34, 1, 0.82, 0.5, 2.95, 1);
+    for (const b of w.bullets) if (b.tracer) for (let i = 0; i < 5; i++) put2(b.x - b.vx * i * 11e-4, b.y - b.vy * i * 11e-4, b.z - b.vz * i * 11e-4, 0.14, 0.6, 1, 0.45, 2.9 - i * 0.12, 0);
+    for (const l of w.map.lamps) if (!l.fire) put2(l.x, this.t.heightAt(l.x, l.z) + l.up, l.z, 0.34, 1, 0.82, 0.5, 2.95, 1);
     return n;
   }
 };
@@ -5519,7 +5519,7 @@ var Renderer = class {
     const t = this.world.terrain, gl = this.gl;
     const mk = (mb) => ({ mesh: uploadMesh(gl, mb, PROP_ATTR, PROP_INST), data: new InstanceData(10, 64) });
     const house = mk(buildHouse()), wall = mk(buildWall()), sangar = mk(buildSangar()), rubble = mk(buildRock()), scrub = mk(buildScrubClump());
-    const put = (d, ...v) => {
+    const put2 = (d, ...v) => {
       const o = d.push();
       d.arr.set(v.length < 10 ? [...v, 1, 1, 1] : v, o);
     };
@@ -5532,7 +5532,7 @@ var Renderer = class {
     const rockSets = [0, 1, 2, 3].map((k) => mk(buildRockShape(k)));
     for (const r of t.rocks) {
       const k = Math.floor(hsh(r.x, r.z, 1) * 4) % 4, tint = 0.88 + hsh(r.x, r.z, 2) * 0.22, warm = hsh(r.x, r.z, 4) * 0.06, sq = 0.8 + hsh(r.x, r.z, 5) * 0.4;
-      put(rockSets[k].data, r.x, t.heightAt(r.x, r.z) - r.s * (k === 2 ? 0.06 : 0.15), r.z, r.yaw, r.s * sq, r.s * (k === 3 ? 0.95 : 0.8), r.s / sq, tint + warm, tint, tint - warm);
+      put2(rockSets[k].data, r.x, t.heightAt(r.x, r.z) - r.s * (k === 2 ? 0.06 : 0.15), r.z, r.yaw, r.s * sq, r.s * (k === 3 ? 0.95 : 0.8), r.s / sq, tint + warm, tint, tint - warm);
     }
     const species = ["chinar", "walnut", "mulberry", "poplar", "willow", "fruit", "tamarisk", "pine", "oak", "olive"], sets = /* @__PURE__ */ new Map();
     this.initLeaves();
@@ -5549,23 +5549,23 @@ var Renderer = class {
     for (const tr of t.trees) {
       const y = t.heightAt(tr.x, tr.z), v = 0.9 + hsh(tr.x, tr.z, 6) * 0.2, yaw = hsh(tr.x, tr.z, 7) * 6.28;
       if (tr.kind === "scrub") {
-        put(scrub.data, tr.x, y - 0.1, tr.z, yaw, tr.r * 0.75, tr.h, tr.r * 0.75, v, v, v * 0.95);
+        put2(scrub.data, tr.x, y - 0.1, tr.z, yaw, tr.r * 0.75, tr.h, tr.r * 0.75, v, v, v * 0.95);
         continue;
       }
       const sp = tr.kind === "pine" ? "pine" : species.includes(tr.sp) ? tr.sp : "mulberry", row = sp === "mulberry" && tr.h > 4 * tr.r, rr = row ? tr.r * 1.8 : tr.r, hh = row ? tr.h * 0.6 : tr.h;
-      put(grove(sp).data, tr.x, y - 0.1, tr.z, yaw, rr * 2.2, hh, rr * 2.2, v, v, v);
+      put2(grove(sp).data, tr.x, y - 0.1, tr.z, yaw, rr * 2.2, hh, rr * 2.2, v, v, v);
     }
     const crate = mk(buildWall([0.34, 0.36, 0.24])), pole = mk(buildWall([0.3, 0.3, 0.3])), m = this.world.map, G2 = (x, z) => t.heightAt(x, z);
     for (const c of m.crates) for (let k = 0; k < 4; k++) {
       const a = k % 2 * 1.15 - 0.5, up = k > 2 ? 0.5 : 0, b = k === 2 ? 0.75 : 0;
       const x = c.x + a * Math.cos(c.yaw) + b * Math.sin(c.yaw), z = c.z - a * Math.sin(c.yaw) + b * Math.cos(c.yaw);
-      put(crate.data, x, G2(x, z) + up, z, c.yaw + k * 0.06, 1.05, 0.5, 0.6, 0.85 + k * 0.08, 0.85 + k * 0.08, 0.85);
+      put2(crate.data, x, G2(x, z) + up, z, c.yaw + k * 0.06, 1.05, 0.5, 0.6, 0.85 + k * 0.08, 0.85 + k * 0.08, 0.85);
     }
-    for (const l of m.lamps) if (!l.fire) put(pole.data, l.x, G2(l.x, l.z), l.z, 0, 0.06, l.up + 0.05, 0.06);
-    put(pole.data, m.mast.x, G2(m.mast.x, m.mast.z), m.mast.z, 0, 0.07, 9.5, 0.07);
-    for (const [a, h] of [[0.4, 8.8], [0.7, 7.9], [1, 7]]) put(pole.data, m.mast.x, G2(m.mast.x, m.mast.z) + h, m.mast.z, 0.5, a * 1.6, 0.035, 0.035);
-    put(crate.data, m.mast.x + 0.2, G2(m.mast.x, m.mast.z), m.mast.z + 0.9, 0.1, 0.9, 0.62, 0.55, 0.7, 0.7, 0.8);
-    put(pole.data, m.flag.x, G2(m.flag.x, m.flag.z), m.flag.z, 0, 0.06, 6.2, 0.06);
+    for (const l of m.lamps) if (!l.fire) put2(pole.data, l.x, G2(l.x, l.z), l.z, 0, 0.06, l.up + 0.05, 0.06);
+    put2(pole.data, m.mast.x, G2(m.mast.x, m.mast.z), m.mast.z, 0, 0.07, 9.5, 0.07);
+    for (const [a, h] of [[0.4, 8.8], [0.7, 7.9], [1, 7]]) put2(pole.data, m.mast.x, G2(m.mast.x, m.mast.z) + h, m.mast.z, 0.5, a * 1.6, 0.035, 0.035);
+    put2(crate.data, m.mast.x + 0.2, G2(m.mast.x, m.mast.z), m.mast.z + 0.9, 0.1, 0.9, 0.62, 0.55, 0.7, 0.7, 0.8);
+    put2(pole.data, m.flag.x, G2(m.flag.x, m.flag.z), m.flag.z, 0, 0.06, 6.2, 0.06);
     this.props = [{ ...house, det: "plaster" }, { ...wall, det: "plaster" }, { ...sangar, det: "rock" }, ...rockSets.map((r) => ({ ...r, det: "rock" })), scrub, { ...rubble, det: "plaster" }, crate, pole];
     this.initCrops();
     const gb = new MeshBuilder(6);
@@ -5880,7 +5880,7 @@ var Renderer = class {
     const t = this.world.terrain, P = this.boxProps;
     this.boxVer = t.version;
     for (const d of Object.values(P)) d.reset();
-    const put = (d, x, y, z, yaw, sx, sy, sz, r = 1, g = 1, b = 1) => {
+    const put2 = (d, x, y, z, yaw, sx, sy, sz, r = 1, g = 1, b = 1) => {
       const o = d.push(), a = d.arr;
       a[o] = x;
       a[o + 1] = y;
@@ -5897,9 +5897,9 @@ var Renderer = class {
       let y = Infinity;
       for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) y = Math.min(y, t.heightAt(b.x + ox * b.w / 2 * Math.cos(b.yaw), b.z + oz * b.d / 2));
       const v = 0.92 + (b.x * 7 + b.z * 13) % 10 / 100;
-      if (b.kind === "house" || b.kind === "tower") put(P.house, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, v, v, v);
-      else if (b.brick && b.kind === "wall") put(P.wall, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, 0.93, 0.87, 0.92);
-      else if (b.kind === "wall") put(P.wall, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, v, v * 0.98, v * 0.95);
+      if (b.kind === "house" || b.kind === "tower") put2(P.house, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, v, v, v);
+      else if (b.brick && b.kind === "wall") put2(P.wall, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, 0.93, 0.87, 0.92);
+      else if (b.kind === "wall") put2(P.wall, b.x, y - 0.3, b.z, b.yaw, b.w, b.h + 0.3, b.d, v, v * 0.98, v * 0.95);
       else if (b.kind === "rubble") {
         const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
         const n = Math.max(6, Math.min(60, Math.round(b.w * b.d / 1.2)));
@@ -5914,7 +5914,7 @@ var Renderer = class {
           const mid = 1 - Math.max(Math.abs(lx) / (b.w / 2), Math.abs(lz) / (b.d / 2)) * 0.6;
           const sz = (1 + rnd() * 1.1) * Math.max(0.9, b.h * 1.5) * mid;
           const sh = 0.85 + rnd() * 0.15;
-          put(P.rubble, x, t.heightAt(x, z) - sz * 0.25, z, rnd() * 6.28, sz * 1.3, sz * 0.75, sz * 1.1, 1.08 * sh, 0.95 * sh, 0.78 * sh);
+          put2(P.rubble, x, t.heightAt(x, z) - sz * 0.25, z, rnd() * 6.28, sz * 1.3, sz * 0.75, sz * 1.1, 1.08 * sh, 0.95 * sh, 0.78 * sh);
         }
       } else if (b.kind === "abatis") {
         const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
@@ -5926,11 +5926,11 @@ var Renderer = class {
         for (let lx = -b.w / 2 + 2; lx <= b.w / 2 - 1; lx += 2.6) {
           const lz = (rnd() - 0.5) * b.d * 0.5, x = b.x + lx * c + lz * s, z = b.z - lx * s + lz * c;
           const yaw = b.yaw + (rnd() - 0.5) * 0.9;
-          put(P.rubble, x, t.heightAt(x, z) - 0.1, z, yaw, 6 + rnd() * 3, 0.55, 0.55, 0.42, 0.3, 0.2);
+          put2(P.rubble, x, t.heightAt(x, z) - 0.1, z, yaw, 6 + rnd() * 3, 0.55, 0.55, 0.42, 0.3, 0.2);
           const bx = x + (rnd() - 0.5) * 2, bz = z + (rnd() - 0.5) * 2;
-          put(P.rubble, bx, t.heightAt(bx, bz) - 0.3, bz, rnd() * 6.28, 3 + rnd() * 1.5, 1.4 + rnd() * 0.5, 2.6 + rnd(), 0.3, 0.38 + rnd() * 0.06, 0.22);
+          put2(P.rubble, bx, t.heightAt(bx, bz) - 0.3, bz, rnd() * 6.28, 3 + rnd() * 1.5, 1.4 + rnd() * 0.5, 2.6 + rnd(), 0.3, 0.38 + rnd() * 0.06, 0.22);
         }
-      } else put(P.sangar, b.x, y - 0.2, b.z, b.yaw, b.w, b.h + 0.2, b.d, 1, 1, 1);
+      } else put2(P.sangar, b.x, y - 0.2, b.z, b.yaw, b.w, b.h + 0.2, b.d, 1, 1, 1);
     }
   }
   /** the props that show in a view (the camera's, or the sun's), into p.seen; those too small to see are left out */
@@ -6577,8 +6577,8 @@ var Hud = class {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     if (o.scoped) this.sights(g, W, H, r, w, eye2, o);
-    this.drawCompass(g, W, H, r, w, dt);
-    const hp = !me.alive ? "Dead" : me.bleed ? '<b class="bad">Bleeding: press H</b>' : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? "Hurt" : "Unhurt", job = me.role === "sniper" ? "Sniper" : "Spotter";
+    if (!(o.scoped && document.documentElement.classList.contains("touch"))) this.drawCompass(g, W, H, r, w, dt);
+    const hp = !me.alive ? "Dead" : me.bleed ? `<b class="bad">${document.documentElement.classList.contains("touch") ? "Bleeding" : "Bleeding: press H"}</b>` : me.hp < 45 ? '<b class="bad">Badly hurt</b>' : me.hp < 80 ? "Hurt" : "Unhurt", job = me.role === "sniper" ? "Sniper" : "Spotter";
     this.set("me", `<h2>${me.name} <span>${job}</span></h2><p>${me.reloadT ? "Reloading" : me.bandageT ? "Bandaging" : `${me.mag} loaded, ${me.spare} magazine${me.spare === 1 ? "" : "s"}`}</p><p>${STANCES[me.stance]} \xB7 ${hp}</p>`);
     const m = w.other, d = Math.round(Math.hypot(m.x - me.x, m.z - me.z));
     this.set("other", m.alive ? `<h2>${m.name} <span>${m.role === "sniper" ? "Sniper" : "Spotter"}</span></h2><p>${m.order.kind === "follow" ? "With you" : m.order.kind === "move" ? "Moving" : "Holding"}, ${d < 6 ? "beside you" : `about ${Math.round(d / 5) * 5} m off`}</p><p>${m.free ? "Weapons free" : "Holding fire"}${m.bleed || m.hp < 60 ? ' \xB7 <b class="bad">hurt</b>' : ""}</p>` : `<h2>${m.name}</h2><p class="bad">Dead</p>`);
@@ -6588,7 +6588,7 @@ var Hud = class {
     this.windT -= dt;
     const call = w.call && w.time - w.call.t < 60 ? w.call : null;
     let line = this.windT > 0 ? this.windText : "";
-    if (call && me.role === "sniper") line += `${line ? "<br>" : ""}Last call: ${Math.round(call.range)} m, up ${call.up.toFixed(1)}, ${Math.abs(call.wind) < 0.05 ? "no wind" : `${Math.abs(call.wind).toFixed(1)} ${call.wind < 0 ? "left" : "right"}`}`;
+    if (call && me.role === "sniper" && !(o.scoped && document.documentElement.classList.contains("touch"))) line += `${line ? "<br>" : ""}Last call: ${Math.round(call.range)} m, up ${call.up.toFixed(1)}, ${Math.abs(call.wind) < 0.05 ? "no wind" : `${Math.abs(call.wind).toFixed(1)} ${call.wind < 0 ? "left" : "right"}`}`;
     this.set("note", line);
     if (w.says.length && w.says[w.says.length - 1].t !== this.said) {
       const from = this.said;
@@ -6710,6 +6710,7 @@ var Hud = class {
     g.fillStyle = "#e8e6da";
     g.font = `600 ${17 * r}px "Saira Semi Condensed", sans-serif`;
     const L = [];
+    if (document.documentElement.classList.contains("touch")) return;
     if (me.role === "sniper") {
       const e = me.dialUp * 1e3, q = me.dialRight * 1e3;
       L.push(`Elevation ${e.toFixed(1)} up`, `Windage ${Math.abs(q) < 0.05 ? "0.0" : `${Math.abs(q).toFixed(1)} ${q < 0 ? "left" : "right"}`}`, `${o.mag.toFixed(0)}\xD7`, me.breath < 5.9 ? `Breath ${"\u25AE".repeat(Math.ceil(me.breath))}${"\u25AF".repeat(6 - Math.ceil(me.breath))}` : "Hold Shift to steady");
@@ -6731,7 +6732,7 @@ var Hud = class {
     this.card += this.cardV * dt;
     this.compassUp += ((this.compass ? 1 : 0) - this.compassUp) * Math.min(1, dt * 9);
     if (this.compassUp < 0.02) return;
-    const R = Math.min(118 * r, H * 0.17), cx = W / 2, cy = H - R * 1.18 + (1 - this.compassUp) * R * 2.8, night = w.setup.light === "night", glow = night ? "#b9f2b0" : "#f3efe0";
+    const R = Math.min(118 * r, Math.max(H * 0.17, 74 * r), W * 0.2), cx = W / 2, lift = H > W && document.documentElement.classList.contains("touch") ? 165 * r : 0, cy = H - lift - R * (lift ? 1.65 : 1.18) + (1 - this.compassUp) * (R * 2.8 + lift), night = w.setup.light === "night", glow = night ? "#b9f2b0" : "#f3efe0";
     g.save();
     g.translate(cx, cy);
     g.fillStyle = "#39412c";
@@ -6828,11 +6829,8 @@ var PaperMap = class {
     cv2.addEventListener("mousedown", (e) => {
       const p = this.at(e);
       if (e.button === 0) this.drag = { x0: p.x, z0: p.z, x1: p.x, z1: p.z };
-      else if (e.button === 2) {
-        const i = this.marks.findIndex((q) => Math.hypot(q.x - p.x, q.z - p.z) < 14 / this.zoom);
-        if (i >= 0) this.marks.splice(i, 1);
-        else this.marks.push(p);
-      } else this.pan = { x: e.clientX, y: e.clientY, cx: this.cx, cz: this.cz };
+      else if (e.button === 2) this.mark(p, 14 / this.zoom);
+      else this.pan = { x: e.clientX, y: e.clientY, cx: this.cx, cz: this.cz };
       this.paint();
     });
     cv2.addEventListener("mousemove", (e) => {
@@ -6849,6 +6847,64 @@ var PaperMap = class {
       }
       if (this.drag || this.pan) this.paint();
     });
+    const F = /* @__PURE__ */ new Map();
+    let was = null, many = false;
+    const both = () => {
+      const [a, b] = [...F.values()], r = cv2.getBoundingClientRect();
+      return { g: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2 - r.left - r.width / 2, y: (a.y + b.y) / 2 - r.top - r.height / 2 };
+    };
+    cv2.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      for (const q of e.changedTouches) F.set(q.identifier, { x: q.clientX, y: q.clientY });
+      if (F.size === 1) {
+        const p = this.at(e.changedTouches[0]);
+        this.drag = { x0: p.x, z0: p.z, x1: p.x, z1: p.z };
+        many = false;
+      } else {
+        this.drag = null;
+        many = true;
+        was = F.size === 2 ? both() : null;
+      }
+      this.paint();
+    }, { passive: false });
+    cv2.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      for (const q of e.changedTouches) if (F.has(q.identifier)) F.set(q.identifier, { x: q.clientX, y: q.clientY });
+      if (this.drag) {
+        const p = this.at(e.changedTouches[0]);
+        this.drag.x1 = p.x;
+        this.drag.z1 = p.z;
+      } else if (F.size === 2 && was) {
+        const n = both(), s0 = this.scale(), mx = was.x / s0 + this.cx, mz = was.y / s0 + this.cz;
+        this.zoom = clamp(this.zoom * n.g / Math.max(1, was.g), 1, 6);
+        const s1 = this.scale();
+        this.cx = mx - n.x / s1;
+        this.cz = mz - n.y / s1;
+        this.hold();
+        was = n;
+      }
+      this.paint();
+    }, { passive: false });
+    const lift = (e) => {
+      e.preventDefault();
+      for (const q of e.changedTouches) F.delete(q.identifier);
+      was = null;
+      const d = this.drag;
+      if (d && !many && !F.size) {
+        const px = Math.hypot(d.x1 - d.x0, d.z1 - d.z0) * this.scale();
+        if (px < 10) {
+          this.drag = null;
+          this.mark({ x: d.x0, z: d.z0 }, 22 / this.scale());
+        } else {
+          this.lines.push(d);
+          if (this.lines.length > 6) this.lines.shift();
+        }
+      }
+      this.drag = null;
+      this.paint();
+    };
+    cv2.addEventListener("touchend", lift, { passive: false });
+    cv2.addEventListener("touchcancel", lift, { passive: false });
     window.addEventListener("mouseup", () => {
       if (this.drag && Math.hypot(this.drag.x1 - this.drag.x0, this.drag.z1 - this.drag.z0) > 8) {
         this.lines.push(this.drag);
@@ -6868,6 +6924,11 @@ var PaperMap = class {
       this.hold();
       this.paint();
     }, { passive: false });
+  }
+  mark(p, near) {
+    const i = this.marks.findIndex((q) => Math.hypot(q.x - p.x, q.z - p.z) < near);
+    if (i >= 0) this.marks.splice(i, 1);
+    else this.marks.push(p);
   }
   clear() {
     this.lines = [];
@@ -7038,7 +7099,7 @@ var PaperMap = class {
     g.fillRect(0, 0, W, H);
     g.imageSmoothingQuality = "high";
     g.drawImage(this.sheet, X(t.minX), Z(t.minZ), t.width * s, t.depth * s);
-    const f = 15 * r, text = (q2, x2, y2, col) => {
+    const f = 15 * r, text2 = (q2, x2, y2, col) => {
       g.font = `600 ${f}px "Saira Semi Condensed", sans-serif`;
       g.lineWidth = 4 * r;
       g.strokeStyle = "rgba(240,235,218,.95)";
@@ -7057,7 +7118,7 @@ var PaperMap = class {
       g.moveTo(x2 + k, y2 - k);
       g.lineTo(x2 - k, y2 + k);
       g.stroke();
-      text("Set down near here", x2 + 12 * r, y2 + 5 * r, RED);
+      text2("Set down near here", x2 + 12 * r, y2 + 5 * r, RED);
     }
     {
       const x2 = X(D2.rv.x), y2 = Z(D2.rv.z);
@@ -7069,7 +7130,7 @@ var PaperMap = class {
       g.beginPath();
       g.arc(x2, y2, 2 * r, 0, 7);
       g.stroke();
-      text("Way out", x2 - 26 * r, y2 - 14 * r, RED);
+      text2("Way out", x2 - 26 * r, y2 - 14 * r, RED);
     }
     g.strokeStyle = "#22262e";
     for (const l of [...this.lines, ...this.drag ? [this.drag] : []]) {
@@ -7082,7 +7143,7 @@ var PaperMap = class {
       g.beginPath();
       g.arc(X(l.x0), Z(l.z0), 3 * r, 0, 7);
       g.stroke();
-      text(`${three(bearing(Math.atan2(dx, dz)))}\xB0  ${Math.round(Math.hypot(dx, dz) / 5) * 5} m`, X(l.x1) + 8 * r, Z(l.z1) - 6 * r, "#22262e");
+      text2(`${three(bearing(Math.atan2(dx, dz)))}\xB0  ${Math.round(Math.hypot(dx, dz) / 5) * 5} m`, X(l.x1) + 8 * r, Z(l.z1) - 6 * r, "#22262e");
     }
     for (const m of this.marks) {
       const x2 = X(m.x), y2 = Z(m.z), k = 6 * r;
@@ -7094,9 +7155,9 @@ var PaperMap = class {
       g.closePath();
       g.stroke();
     }
-    const q = 200 * s, x = W - q - 30 * r, y = H - 26 * r;
+    const q = 200 * s, x = W - Math.max(q, 130 * r) - 24 * r, y = H - 26 * r;
     g.fillStyle = "rgba(240,235,218,.92)";
-    g.fillRect(x - 14 * r, y - 26 * r, q + 28 * r, 40 * r);
+    g.fillRect(x - 10 * r, y - 26 * r, Math.max(q, 130 * r) + 20 * r, 40 * r);
     g.strokeStyle = "#22262e";
     g.lineWidth = 2 * r;
     g.beginPath();
@@ -7107,9 +7168,7 @@ var PaperMap = class {
     g.stroke();
     g.fillStyle = "#22262e";
     g.font = `600 ${13 * r}px "Saira Semi Condensed", sans-serif`;
-    g.textAlign = "right";
-    g.fillText("200 m. North is up.", x + q, y - 10 * r);
-    g.textAlign = "left";
+    g.fillText("200 m. North is up.", x, y - 10 * r);
   }
 };
 
@@ -7283,7 +7342,7 @@ var Sound = class {
 
 // src/ui/settings.ts
 var KEY = "khyber-rescue.settings";
-var D = { sens: 1, quality: "high", volume: 0.8, invert: false, drop: 0, light: "night" };
+var D = { sens: 1, quality: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "medium" : "high", volume: 0.8, invert: false, drop: 0, light: "night" };
 function load() {
   try {
     return { ...D, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -7310,6 +7369,7 @@ var hud;
 var paper;
 var eye = new Eye();
 var keys = /* @__PURE__ */ new Set();
+var isTouch = () => document.documentElement.classList.contains("touch");
 var mode = "load";
 var nv = false;
 var glass = false;
@@ -7319,6 +7379,9 @@ var locked = false;
 var mag = { rifle: 8, carbine: 2, glass: 12 };
 var mouse = { x: 0.5, y: 0.5 };
 var adsK = 0;
+var thumb = { x: 0, y: 0, run: false };
+var steady = false;
+var more = false;
 function begin(setup) {
   world = new World(setup, world?.map);
   hud.reset();
@@ -7333,14 +7396,17 @@ function begin(setup) {
   paper.open = false;
   for (const i of ["menu", "pause", "end", "map", "card"]) show(i, false);
   show("play", true);
+  show("touch", isTouch());
+  thumb.x = thumb.y = 0;
+  steady = more = false;
   sound.start();
   sound.hush(false);
   grab();
-  world.say("", setup.light === "night" ? "You are on the ground. Press M for the map, G for the compass." : "You are on the ground. Press M for the map, G for the compass.", "info");
+  world.say("", isTouch() ? "You are on the ground. Open the map and take a bearing." : "You are on the ground. Press M for the map, G for the compass.", "info");
 }
 var cv = $2("gl");
 function grab() {
-  if (mode !== "play" || paper.open) return;
+  if (mode !== "play" || paper.open || isTouch()) return;
   try {
     const p = cv.requestPointerLock();
     p?.catch?.(() => {
@@ -7357,6 +7423,7 @@ function pause(on) {
   if (on && mode === "play") {
     mode = "pause";
     show("pause", true);
+    show("touch", false);
     if (locked) document.exitPointerLock();
     sound.hush(true);
     keys.clear();
@@ -7364,6 +7431,7 @@ function pause(on) {
   } else if (!on && mode === "pause") {
     mode = "play";
     show("pause", false);
+    show("touch", isTouch());
     sound.hush(false);
     grab();
   }
@@ -7371,6 +7439,7 @@ function pause(on) {
 function toggleMap() {
   paper.open = !paper.open;
   show("map", paper.open);
+  show("touch", isTouch() && !paper.open);
   if (paper.open) {
     if (locked) document.exitPointerLock();
     fire = false;
@@ -7381,13 +7450,13 @@ function toggleMap() {
 var scoped = () => mode === "play" && (glass || world.me.aimK > 0.92 && world.me.aim);
 var power = () => glass ? mag.glass : mag[world.me.weapon.id];
 function turn3(dx, dy) {
-  const i = world.input, k = 21e-4 * st.sens / (scoped() ? power() * 0.85 : 1);
+  const i = world.input, k = 21e-4 * st.sens / (scoped() ? power() * 0.85 : 1) * (isTouch() ? scoped() ? 1.25 : 2.3 : 1);
   i.yaw -= dx * k;
   i.pitch = clamp(i.pitch - dy * k * (st.invert ? -1 : 1), -1.35, 1.35);
 }
 window.addEventListener("mousemove", (e) => {
   mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight };
-  if (mode === "play" && !paper.open) turn3(clamp(e.movementX, -180, 180), clamp(e.movementY, -180, 180));
+  if (mode === "play" && !paper.open && !isTouch()) turn3(clamp(e.movementX, -180, 180), clamp(e.movementY, -180, 180));
 });
 cv.addEventListener("mousedown", (e) => {
   if (mode !== "play" || paper.open) return;
@@ -7406,14 +7475,15 @@ window.addEventListener("mouseup", (e) => {
   if (e.button === 0) fire = false;
 });
 window.addEventListener("contextmenu", (e) => e.preventDefault());
-window.addEventListener("wheel", (e) => {
-  if (mode !== "play" || paper.open || !scoped()) return;
-  const k = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+function zoom(k) {
   if (glass) mag.glass = clamp(mag.glass * k, 8, 30);
   else {
     const id = world.me.weapon.id, o = WEAPONS[id].optic;
     mag[id] = clamp(mag[id] * k, o[0], o[1]);
   }
+}
+window.addEventListener("wheel", (e) => {
+  if (mode === "play" && !paper.open && scoped()) zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15);
 }, { passive: true });
 var look2 = () => {
   const e = world.me.eye(), a = world.sights(world.me), d = aimDir(a.yaw, a.pitch);
@@ -7423,6 +7493,11 @@ var HELD = /* @__PURE__ */ new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft",
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.code;
+  if (mode === "play" && ["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace"].includes(k)) e.preventDefault();
+  if (mode === "play" && HELD.has(k)) keys.add(k);
+  else press(k, e.repeat);
+});
+function press(k, repeat = false) {
   if (k === "Escape" || k === "KeyP") {
     if (paper.open) toggleMap();
     else if (mode === "play") pause(true);
@@ -7430,11 +7505,6 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (mode !== "play") return;
-  if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace"].includes(k)) e.preventDefault();
-  if (HELD.has(k)) {
-    keys.add(k);
-    return;
-  }
   const w = world, m = w.me, d = m.role === "sniper";
   if (k === "ArrowUp" || k === "ArrowDown") {
     if (d) {
@@ -7451,7 +7521,7 @@ window.addEventListener("keydown", (e) => {
     } else w.adjust(-s * 0.5);
     return;
   }
-  if (e.repeat) return;
+  if (repeat) return;
   switch (k) {
     case "KeyM":
       toggleMap();
@@ -7472,6 +7542,23 @@ window.addEventListener("keydown", (e) => {
     case "Space":
       if (m.stance > 0 && !w.map.terrain.insideBox(m.x + Math.sin(m.yaw) * 0.75, m.z + Math.cos(m.yaw) * 0.75, 0.15)) w.setStance(m, m.stance - 1);
       else w.hop(m);
+      break;
+    case "Stance":
+      w.setStance(m, (m.stance + 1) % 3);
+      break;
+    case "Aim":
+      aim = !(aim || glass);
+      glass = false;
+      break;
+    case "More":
+      more = !more;
+      break;
+    case "KeyV":
+      if (d && w.call) {
+        m.dialUp = Math.round(w.call.up * 10) / 1e4;
+        m.dialRight = Math.round(w.call.wind * 10) / 1e4;
+        sound.play({ type: "click", x: 0, y: 0, z: 0, mine: true }, w);
+      } else w.say("", "No call to set. Ask for the range first.", "info");
       break;
     case "KeyR":
       w.reload(m);
@@ -7494,7 +7581,7 @@ window.addEventListener("keydown", (e) => {
       if (!d) {
         glass = !glass;
         aim = false;
-      } else w.say("", "Only the spotter carries the spotting scope. Press T to switch to him.", "info");
+      } else w.say("", "Only the spotter carries the spotting scope. Switch to him first.", "info");
       break;
     case "KeyL":
       show("card", $2("card").classList.contains("hidden"));
@@ -7524,7 +7611,7 @@ window.addEventListener("keydown", (e) => {
       }
       break;
   }
-});
+}
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => {
   keys.clear();
@@ -7556,12 +7643,17 @@ function frame2(now) {
     i.r = on ? (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) : 0;
     const sh = keys.has("ShiftLeft") || keys.has("ShiftRight");
     i.run = sh;
-    i.steady = sh;
+    i.steady = sh || steady;
+    if (on && (thumb.x || thumb.y)) {
+      i.f = -thumb.y;
+      i.r = thumb.x;
+      i.run = thumb.run;
+    }
     i.fire = fire && on;
     i.aim = aim && !glass;
     if ((i.f || i.r) && glass) glass = false;
     if (i.run && i.f > 0 && !w.me.aim) aim = false;
-    if (!locked && on) {
+    if (!locked && on && !isTouch()) {
       const ex = mouse.x < 0.04 ? mouse.x / 0.04 - 1 : mouse.x > 0.96 ? (mouse.x - 0.96) / 0.04 : 0, ey = mouse.y < 0.04 ? mouse.y / 0.04 - 1 : mouse.y > 0.96 ? (mouse.y - 0.96) / 0.04 : 0;
       if (ex || ey) turn3(ex * dt * 1100, ey * dt * 700);
     }
@@ -7609,6 +7701,7 @@ function frame2(now) {
   if (mode !== "pause") ren.puffs.update(w, dt, at2);
   ren.bodies.gather(w, eye, dt, mode === "menu" || sc || mode === "end");
   ren.render(eye, w, { nv: nv && mode !== "menu", hurt: mode === "menu" ? 0 : clamp(1 - m.hp / 100, 0, 1) * 0.8 + clamp(1 - (w.time - m.hitT) * 2, 0, 1) * 0.5, scoped: sc, dead: !m.alive && mode !== "menu" ? 1 : 0 }, target, dt);
+  if (play && isTouch()) pad();
   if (play) hud.draw(w, eye, { mag: sc ? power() : 1, scoped: sc, glass, nv }, dt);
 }
 function finish() {
@@ -7617,6 +7710,7 @@ function finish() {
   const w = world, r = w.result, s = w.stats;
   show("end", true);
   show("play", false);
+  show("touch", false);
   show("map", false);
   paper.open = false;
   endT = 0;
@@ -7626,13 +7720,175 @@ function finish() {
 }
 function menu() {
   mode = "menu";
-  for (const i of ["pause", "end", "play", "map", "card"]) show(i, false);
+  for (const i of ["pause", "end", "play", "map", "card", "touch"]) show(i, false);
   paper.open = false;
   show("menu", true);
   sound.hush(true);
   world = new World({ drop: st.drop, light: st.light, seed: 4 }, world.map);
 }
+var text = /* @__PURE__ */ new Map();
+var put = (id, s) => {
+  if (text.get(id) !== s) {
+    text.set(id, s);
+    $2(id).textContent = s;
+  }
+};
+function pad() {
+  const w = world, m = w.me, sn = m.role === "sniper", sc = scoped();
+  document.documentElement.classList.toggle("scoped", sc);
+  $2("touch").classList.toggle("spotter", !sn);
+  show("dial", sc);
+  $2("touch").classList.toggle("small", !sn && !glass);
+  show("more", more);
+  show("t-bandage", m.bleed > 0 && !m.bandageT && m.bandages > 0);
+  const on = { compass: hud.compass, nv, glass, aim: aim || glass, more };
+  document.querySelectorAll("#touch [data-on]").forEach((b) => b.classList.toggle("on", on[b.dataset.on]));
+  put("t-stance", ["Crouch", "Lie down", "Stand up"][m.stance]);
+  put("t-fire", glass ? "Send it" : "Fire");
+  if (sc) {
+    const c = w.call && w.time - w.call.t < 60 ? w.call : null, W = sn ? m.dialRight * 1e3 : 0;
+    put("d-up", `Up ${(m.dialUp * 1e3).toFixed(1)}`);
+    put("d-wind", sn ? `${Math.abs(W) < 0.05 ? "Wind 0" : `${Math.abs(W).toFixed(1)} ${W < 0 ? "left" : "right"}`}` : w.windCall ? `${Math.abs(w.windCall).toFixed(1)} from ${w.windCall > 0 ? "left" : "right"}` : "Wind 0");
+    put("d-zoom", `${power().toFixed(power() < 5 ? 1 : 0)}\xD7`);
+    put("dial-t", c ? `${Math.round(c.range)} m, up ${c.up.toFixed(1)}, ${Math.abs(c.wind) < 0.05 ? "no wind" : `${Math.abs(c.wind).toFixed(1)} ${c.wind < 0 ? "left" : "right"}`}` : "Press Range on a target");
+  }
+}
+function touches() {
+  const T = /* @__PURE__ */ new Map(), st0 = { x: 0, y: 0 }, R = 52, stick = $2("stick"), knob = stick.firstElementChild;
+  let gap = 0;
+  const drop = (id) => {
+    if (T.get(id)?.stick) {
+      thumb.x = thumb.y = 0;
+      thumb.run = false;
+      stick.classList.add("hidden");
+    }
+    T.delete(id);
+    gap = 0;
+  };
+  cv.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" || mode !== "play") return;
+    e.preventDefault();
+    more = false;
+    try {
+      cv.setPointerCapture(e.pointerId);
+    } catch {
+    }
+    const s = !scoped() && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.3 && ![...T.values()].some((t) => t.stick);
+    T.set(e.pointerId, { x: e.clientX, y: e.clientY, stick: s });
+    if (s) {
+      st0.x = e.clientX;
+      st0.y = e.clientY;
+      stick.style.left = `${e.clientX}px`;
+      stick.style.top = `${e.clientY}px`;
+      knob.style.transform = "";
+      stick.classList.remove("hidden");
+    }
+  });
+  const slide = (e) => {
+    const t = T.get(e.pointerId);
+    if (!t || mode !== "play") return;
+    const dx = e.clientX - t.x, dy = e.clientY - t.y;
+    t.x = e.clientX;
+    t.y = e.clientY;
+    if (t.stick) {
+      const x = (e.clientX - st0.x) / R, y = (e.clientY - st0.y) / R, l = Math.hypot(x, y), k = l > 1 ? 1 / l : 1;
+      thumb.x = l < 0.18 ? 0 : x * k;
+      thumb.y = l < 0.18 ? 0 : y * k;
+      thumb.run = l > 1.35 && y < -0.6;
+      knob.style.transform = `translate(${x * k * R}px, ${y * k * R}px)`;
+      stick.classList.toggle("run", thumb.run);
+      return;
+    }
+    const L = [...T.values()].filter((q) => !q.stick);
+    if (L.length === 2 && scoped()) {
+      const g = Math.hypot(L[0].x - L[1].x, L[0].y - L[1].y);
+      if (gap) zoom(g / gap);
+      gap = g;
+      return;
+    }
+    turn3(dx, dy);
+  };
+  cv.addEventListener("pointermove", slide);
+  for (const n of ["pointerup", "pointercancel"]) cv.addEventListener(n, (e) => drop(e.pointerId));
+  const hold = (id, down, up) => {
+    const b = $2(id);
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      try {
+        b.setPointerCapture(e.pointerId);
+      } catch {
+      }
+      b.classList.add("on");
+      T.set(e.pointerId, { x: e.clientX, y: e.clientY, stick: false });
+      down();
+    });
+    b.addEventListener("pointermove", slide);
+    for (const n of ["pointerup", "pointercancel"]) b.addEventListener(n, (e) => {
+      b.classList.remove("on");
+      T.delete(e.pointerId);
+      gap = 0;
+      up();
+    });
+  };
+  hold("t-fire", () => {
+    if (glass) world.send();
+    else fire = true;
+  }, () => {
+    fire = false;
+  });
+  hold("t-steady", () => {
+    steady = true;
+  }, () => {
+    steady = false;
+  });
+  document.querySelectorAll("#touch [data-k]").forEach((b) => b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const k = b.dataset.k;
+    press(k);
+    if (b.parentElement.id === "more") more = false;
+  }));
+  document.querySelectorAll("#touch [data-hold], #touch [data-zoom]").forEach((b) => {
+    let h = 0;
+    const go = () => b.dataset.hold ? press(b.dataset.hold, true) : zoom(b.dataset.zoom === "1" ? 1.08 : 1 / 1.08), stop = () => {
+      clearInterval(h);
+      h = 0;
+    };
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      stop();
+      go();
+      const t0 = performance.now();
+      h = window.setInterval(() => {
+        if (mode !== "play") stop();
+        else if (performance.now() - t0 > 350) go();
+      }, 70);
+    });
+    for (const n of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(n, stop);
+  });
+  const begun = () => {
+    if (!isTouch()) {
+      document.documentElement.classList.add("touch");
+      if (mode === "play") show("touch", !paper.open);
+    }
+  };
+  if (matchMedia("(pointer: coarse)").matches) {
+    begun();
+    mag = { rifle: 12, carbine: 2, glass: 14 };
+  }
+  window.addEventListener("touchstart", begun, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      T.clear();
+      thumb.x = thumb.y = 0;
+      thumb.run = steady = false;
+      stick.classList.add("hidden");
+      if (mode === "play" && !paper.open) pause(true);
+    }
+  });
+  for (const n of ["gesturestart", "dblclick"]) document.addEventListener(n, (e) => e.preventDefault());
+}
 function wire() {
+  touches();
   const pick = (name, v) => {
     if (name === "drop") st.drop = +v;
     else st.light = v;
@@ -7724,7 +7980,9 @@ Object.assign(window, { __kr: { get world() {
   aim = v;
 }, set glass(v) {
   glass = v;
-}, mag, map: toggleMap, get hud() {
+}, get mag() {
+  return mag;
+}, map: toggleMap, get hud() {
   return hud;
 } } });
 void boot();
