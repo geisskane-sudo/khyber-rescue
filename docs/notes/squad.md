@@ -1,6 +1,8 @@
 # Squad and orders
 Files: `src/sim/mate.ts` (the man you are not), `src/sim/man.ts` (stance, hit shapes, wounds data), and in `src/sim/world.ts`: `steer`, `swap`, `command`, `move`, `go`, `hop`, `live`, `bandage`.
 
+**Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: losing a man should hurt, and your orders should decide whether it happens.
+
 ## Now
 - Two men: Reyes (sniper, `squad[0]`) and Hale (spotter, `squad[1]`). `world.who` is the one you are; `other` is a getter for the second.
 - Orders: follow, hold, move (where you look, up to 260 m), and fire at will (`free`). Switching while the other man follows leaves the man you left on hold.

@@ -1,6 +1,8 @@
 # Guards
 Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` (`posts`); the alarm and reinforcements are in `src/sim/world.ts` (`alarm`, `mission`).
 
+**Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: they must be dangerous but fair: when the player dies he should see what he did wrong.
+
 ## Now
 - 14 guards: commander, radio operator, four sentries (tower, gate, east, north), one man with the prisoners, one by the fire, a picquet on the neck, a wall walker, and two pairs on patrol (the path up from the gorge, and the col to the west).
 - Moods: routine → suspicious → alert → search → routine. Each man acts on what he saw, heard or was told.

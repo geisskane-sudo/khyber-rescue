@@ -9,7 +9,12 @@ A first-person sniper-and-spotter game in a browser, on the Khyber map of the ow
 - The aim of the whole game: rescue downed airmen from a compound. Work in stages; ask before large additions.
 - Replies are read on a phone: lead with the answer, keep it short. The game is played on a computer and, since 2026-12-30 (owner), on a phone by touch.
 
+- **Aim for the whole game** (2026-12-30): it should play like ARMA or Squad, so that success feels earned, but without large numbers of men. Single player only.
+- Also decided 2026-12-30: the objective and the place change each time; civilians, animals and some vehicles on the map, who can raise the alarm; the airmen leave by helicopter; the mortar is a team off the map, called by radio, and waits for the plan for randomised missions.
 - First verdict (2026-12-30): "Great fun." Work now goes on in a Claude project, one thread to each area.
+
+### Playtests (owner's words, shortened)
+- 2026-12-30, computer: smooth, but grass and the like pop in. Lost, but it was fair. Shooting felt good. Guards a little too accurate from a huge distance. The walk in was a little dull; did not get lost; wants a reason to be careful and go slowly.
 
 ## Threads and areas
 Each thread keeps to one area. At the start read this file and that area's notes, and no others unless the task needs them.
@@ -34,9 +39,15 @@ Each thread keeps to one area. At the start read this file and that area's notes
 
 ## Stages
 1. **Done 2026-12-30:** sniper and spotter, night / first light / day, two ways in, patrolling guards, real ballistics and wind, compass, map, alarm and reinforcements. Mission: confirm the airmen, kill the commander and radio operator, get out.
-2. Not started: more specialists (rifleman, medic, breacher), better orders and cover for squadmates.
-3. Not started: mortar, laid by the spotter.
-4. Not started: the rescue itself (rooms and doors, carrying a wounded man), a map of about 4 × 4 km.
+
+Order from here: **proposed 2026-12-30, the owner has not yet agreed it.**
+
+2. Under way: fairer guards, a squad of three who use cover, less pop-in, better figures, fixes to the controls. Then the owner plays it before more is built.
+3. Randomised missions on the present map, with the dogs, herds, farmers and road patrols that make the walk in dangerous. Everything after this stands on it.
+4. The rescue: rooms and doors, carrying a wounded man, the helicopter.
+5. More specialists, one at a time (breacher, medic), each with one thing only he can do.
+6. The mortar team, by radio.
+7. A map of about 4 × 4 km, after a loading test on a phone.
 
 ## Build and test
 - `node scripts/build.mjs` → `dist/` (committed). `node scripts/serve.mjs 8080` serves it. `tsc --noEmit -p .` type-checks.

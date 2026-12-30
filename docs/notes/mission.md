@@ -1,6 +1,8 @@
 # Compound, map and mission
 Files: `src/map/compound.ts` (what was added to the fort), `src/map/khyberMap.ts` and `src/terrain/` (the ground, from Khyber 1879), `src/sim/world.ts` (`tasks`, `mission`, `end`), `src/terrain/pathfind.ts`.
 
+**Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: the way in and the way out matter as much as the shot, and going carefully must pay.
+
 ## Now
 - The map is 1,600 × 1,200 m on a 4 m grid. The Old Fort is at (−222, −318), level inside a radius of 27 m.
 - Two ways in: West (set down by the side valley's mouth) and East (the valley south of the long ridge), each with its own meeting place. You land up to about 35 m from the marked cross.

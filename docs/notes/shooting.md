@@ -1,6 +1,8 @@
 # Shooting, wind and the spotter's calls
 Files: `src/sim/ballistics.ts`, `src/sim/wind.ts`, `src/sim/space.ts` (what a bullet meets), and in `src/sim/world.ts`: `fire`, `flight`, `whip`, `wound`, `splash`, `ask`, `adjust`, `send`.
 
+**Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: a hit is earned by range, wind and patience; help from the spotter must not remove the skill.
+
 ## Now
 - Every bullet is flown step by step: G7 drag, gravity, wind at each point of the path. Nothing is a dice roll. Air is for about 1,100 m above the sea.
 - Weapons (`WEAPONS`): .338 rifle 890 m/s, BC 0.31, 5 rounds, 5–25×; 5.56 mm carbine 870 m/s, 30 rounds, 1.5–4×; guards' 7.62 mm rifle 715 m/s. `heard` is how far the report warns a listener, `placed` how near he must be to know where from.

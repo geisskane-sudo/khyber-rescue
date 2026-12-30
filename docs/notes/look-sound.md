@@ -1,6 +1,8 @@
 # Look and sound
 Files: `src/render/` and `src/ui/sound.ts`.
 
+**Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: sight and sound are how the player learns of danger, so they must be readable and honest.
+
 ## Now
 - `renderer.ts` came from Khyber 1879, cut down: ground, trees, crops, shadows, sky. Added here: lamps, grass and stones round the player, night vision.
 - `LOOKS` holds the light for day, dawn, night and `nv`. Night vision turns the light up before drawing, so the picture does not break into bands; the green, grain and halo are in `POST_FS`.

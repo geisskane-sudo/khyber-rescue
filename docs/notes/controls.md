@@ -1,6 +1,8 @@
 # Controls and screen
 Files: `src/main.ts` (controls, loop, menus), `src/ui/hud.ts` (sights, compass, text), `src/ui/map.ts` (paper map), `src/ui/settings.ts`, `index.html`, `src/styles.css`.
 
+**Aim** (owner, 2026-12-30): play like ARMA or Squad, success earned, small numbers, single player. For this area that suggests: show little; the player finds things out by looking and listening, not from markers.
+
 ## Now
 - `press(k)` does the work for keys and for touch buttons (`data-k` in `index.html`). A new key needs a touch button, and a line in **both** help lists (`K` keyboard, `P` touch) at the foot of `index.html`.
 - Touch: class `touch` on the root element. `touches()` handles thumbs and pinches, `pad()` shows and labels the buttons each frame. Left thumb walks, right thumb looks; when aiming, the dials replace the stick.
