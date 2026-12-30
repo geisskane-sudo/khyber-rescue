@@ -27,7 +27,7 @@ Files: `src/sim/mate.ts` (the men you are not), `src/sim/cover.ts` (what they kn
 - Beyond about 180 m from the fort there is often nothing to get behind, and they lie flat.
 
 ## Measured 2026-12-30
-Rifleman alone in the open, on hold, several guards alert, 40 s, 16 tries each. Deaths without cover and with it: day 50–100 m, 8 and 3; day 100–180 m, 4 and 0; night, 1 in 48 either way.
+Rifleman alone in the open, on hold, several guards alert, 40 s, 16 tries each. Deaths without cover and with it, against the guards as of f72b2d1: by day 11 and 5 in 48 (at 50–100 m 5 and 4, at 100–180 m 4 and 0, at 180–300 m 2 and 1); by night 1 and 0 in 48. Close in by day, cover helps little.
 
 ## Next (stage 2)
 1. Done 2026-12-30: squad of any size.
