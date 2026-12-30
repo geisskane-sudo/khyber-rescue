@@ -13,6 +13,7 @@ export class Brain {
   mood: Mood = 'routine'; leg = 0; waitT = 0; /** how sure he is that he sees somebody, 0–1 */ sure = 0;
   /** where he believes the enemy is, and when he last knew it */ last: P | null = null; lastT = -99; moodT = 0; look = 0; lookT = 0;
   thinkT = 0; burst = 0; burstT = 0; shoutT = -1; react = 0; sees: Man | null = null; found = new Set<Man>(); goal: P | null = null; fromHome = false; nerve = 0;
+  /** how long he has had his man in his sights (s), which steadies him; his turn to fire, and when he may next take one */ track = 0; fireT = -1; restT = -1; cover: P | null = null; coverT = 0;
 }
 export interface Order { kind: 'follow' | 'hold' | 'move'; x: number; z: number; run: boolean }
 

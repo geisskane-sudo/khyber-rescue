@@ -11,14 +11,22 @@ Files: `src/sim/guards.ts`; their posts and routes are in `src/map/compound.ts` 
 - A body found raises the alarm. A shout carries 130 m. If the man who shouts is within 130 m of the yard, the alarm goes up and the radio starts calling; men out of earshot stay on their rounds.
 - After the alarm the commander takes shelter and the operator goes to the set. Ninety seconds on the radio brings six men from the north.
 - All shooting is by real bullets with an aiming error (`shoot`). They hold fire beyond 420 m.
+- The error starts large and settles over a few seconds with a man in view (`track`, `HURRY`). It grows beyond 100 m, when he runs across the front, and when bullets come back (`suppressed`); a man who throws himself down has to be found afresh.
+- Guards fire by turns (`myTurn`): two at once at a near enemy, three at a far one. The rest go behind cover within 10 m or crouch (`shelter`).
 
 ## Known weak points
-- Being seen close up is very deadly: standing at the gate at night killed both men in about 2 s in the test.
+- One guard at 10 m is still very deadly by day (about 3 s, standing).
 - They do not flank, cover each other, treat wounded, or use torches.
 - `thinkT` is set to a huge number in some browser tests to blind them; keep that working.
 
+## Owner's decisions
+- 2026-12-30: fairer shooting first, then searching and teamwork (pairs sharing out the ground, one pair firing while another works round, gate, tower and prisoners always guarded, a shout gives only a rough direction, wary for the rest of the mission).
+- 2026-12-30, after playing: guards "a little too accurate from a huge distance". The walk in should give a reason to be careful and go slowly. Play should feel like ARMA or Squad, with success earned, in small numbers.
+
 ## Next
+- Searching and teamwork, as above (approved).
+- Civilians, animals and vehicles that can raise the alarm: propose first. The mission thread says where they belong, this one how they behave.
 - For the rescue (proposed, not yet approved; see `mission.md`): being seen close up must be survivable; guards who use doors and rooms, and one who takes the pilot indoors at the alarm.
 
 ## Tests
-`tests/sim.ts` sections 1, 5 and 7; `tests/play.ts` for the mission as a whole.
+`tests/sim.ts` sections 1, 5, 7 and 9; `tests/play.ts` for the mission as a whole.

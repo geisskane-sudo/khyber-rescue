@@ -2619,6 +2619,12 @@ var Brain = class {
     this.goal = null;
     this.fromHome = false;
     this.nerve = 0;
+    /** how long he has had his man in his sights (s), which steadies him; his turn to fire, and when he may next take one */
+    this.track = 0;
+    this.fireT = -1;
+    this.restT = -1;
+    this.cover = null;
+    this.coverT = 0;
   }
 };
 var ID = 1;
@@ -2720,6 +2726,7 @@ function approach(p, q, a, b) {
 
 // src/sim/guards.ts
 var SIGHT2 = { night: 75, dawn: 190, day: 420 };
+var HURRY = 7;
 var mood = (g, m, w) => {
   const b = g.brain;
   if (b.mood !== m) {
@@ -2945,15 +2952,22 @@ function think(w, g, dt) {
   if (see) {
     const d = Math.hypot(see.x - g.x, see.z - g.z);
     turn(g, Math.atan2(see.x - g.x, see.z - g.z), dt, 8);
-    w.move(g, 0, 0, dt);
+    if (!b.cover) w.move(g, 0, 0, dt);
     g.stance = d > 25 && w.time - g.shotT < 4 ? 1 : 0;
-    shoot(w, g, see.chest(), d, 1, dt);
+    settle(g, see, dt);
+    if (myTurn(w, g, d)) {
+      b.cover = null;
+      if (g.suppressed > 0.7) g.stance = 1;
+      shoot(w, g, see.chest(), d, 1, dt, see);
+    } else shelter(w, g, see, dt);
   } else if (p) {
+    b.cover = null;
+    b.track = Math.max(0, b.track - dt * 0.5);
     const d = Math.hypot(p.x - g.x, p.z - g.z);
     if (since < 6 && d < 260) {
       turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 6);
       w.move(g, 0, 0, dt);
-      if (g.id % 2) shoot(w, g, { x: p.x, y: w.space.y(p.x, p.z) + 0.6, z: p.z }, d, 2.4, dt);
+      if (g.id % 2 && myTurn(w, g, d)) shoot(w, g, { x: p.x, y: w.space.y(p.x, p.z) + 0.6, z: p.z }, d, 2.4, dt);
       else g.stance = 1;
     } else if (post.role === "sentry" && (g.perch || g.id % 3 === 0)) {
       w.move(g, 0, 0, dt);
@@ -2977,7 +2991,48 @@ function think(w, g, dt) {
     if (w.time - b.moodT > 40) mood(g, "search", w);
   }
 }
-function shoot(w, g, at2, d, wild, dt) {
+function settle(g, m, dt) {
+  const b = g.brain;
+  b.track = Math.abs(m.low - m.stance) > 0.15 ? Math.min(b.track, 0.6) : Math.min(12, b.track + dt * (g.suppressed > 0.4 ? 0.2 : 1));
+}
+function myTurn(w, g, d) {
+  const b = g.brain;
+  if (b.fireT > w.time) return true;
+  if (b.fireT > 0) {
+    b.fireT = -1;
+    b.restT = w.time + 1.5;
+  }
+  if (b.restT > w.time || g.reloadT || !g.mag && !g.spare) return false;
+  let n = 0;
+  for (const o of w.guards) if (o !== g && o.alive && o.brain.fireT > w.time) n++;
+  if (n >= (d < 60 ? 2 : 3)) return false;
+  b.fireT = w.time + 4 + w.rng.next() * 3;
+  return true;
+}
+function shelter(w, g, m, dt) {
+  const b = g.brain, e = m.eye();
+  g.stance = 1;
+  if (!g.mag) w.reload(g);
+  if (g.perch) return;
+  if (w.time > b.coverT) {
+    b.coverT = w.time + 3;
+    b.cover = null;
+    let best = 13;
+    for (let i = 0; i < 12; i++) {
+      const a = i * 0.524 + w.rng.next() * 0.5, r = 2 + w.rng.next() * 8, x = g.x + Math.sin(a) * r, z = g.z + Math.cos(a) * r;
+      if (r < best && w.pf.isPassable(x, z, "foot") && Math.hypot(x - m.x, z - m.z) > 6 && w.space.sight(e.x, e.y, e.z, x, w.space.y(x, z) + 0.75, z) < 0.1) {
+        best = r;
+        b.cover = { x, z };
+      }
+    }
+  }
+  if (b.cover) {
+    const far = Math.hypot(b.cover.x - g.x, b.cover.z - g.z) > 0.8;
+    if (far) g.stance = 0;
+    w.go(g, b.cover.x, b.cover.z, 3.2, dt, 0.8);
+  } else w.move(g, 0, 0, dt);
+}
+function shoot(w, g, at2, d, wild, dt, m) {
   const b = g.brain;
   b.burstT -= dt;
   if (!g.mag) {
@@ -2992,7 +3047,7 @@ function shoot(w, g, at2, d, wild, dt) {
   if (g.cycleT) return;
   const e = g.eye();
   if (w.space.sight(e.x, e.y, e.z, at2.x, at2.y + 0.2, at2.z) < 0.05) return;
-  const s = solveCache(g, d), err = (55e-4 + (w.setup.light === "night" ? 45e-4 : 0)) * wild * (1 + 0.8 * Math.max(0, 1 - (w.time - b.moodT) / 6)), dx = at2.x - e.x, dz = at2.z - e.z;
+  const dx = at2.x - e.x, dz = at2.z - e.z, across = m ? Math.abs(m.vx * dz - m.vz * dx) / Math.max(1, d) : 0, s = solveCache(g, d), err = (55e-4 + (w.setup.light === "night" ? 45e-4 : 0)) * wild * (1 + HURRY * Math.exp(-b.track / 2.2)) * (1 + across * 0.45) * (1 + Math.max(0, d - 100) / 120) * (1 + g.suppressed * 1.5);
   w.fire(g, Math.atan2(dx, dz) + w.rng.gauss() * err, Math.atan2(at2.y - e.y, d) + s + w.rng.gauss() * err * 0.7, null, true);
   if (--b.burst <= 0) b.burstT = 0.9 + w.rng.next() * 1.8 + d / 200;
 }
@@ -3519,6 +3574,7 @@ var World = class {
           if (b.by.squad) {
             for (const g of this.guards) if (g.alive && Math.hypot(g.x - h.x, g.z - h.z) < 9) {
               g.brain.nerve += 1;
+              g.suppressed = Math.min(1.5, g.suppressed + 0.4);
               hear(this, g.x, g.z, 1, 0, 1);
             }
           }
@@ -3545,6 +3601,7 @@ var World = class {
     }
     if (m.role === "guard" && supersonic(b) && d < 28) {
       m.brain.nerve += d < 5 ? 1 : 0.4;
+      if (d < 6) m.suppressed = Math.min(1.5, m.suppressed + 0.6);
       hear(this, m.x, m.z, 1, 0, 1, { x: b.ox, z: b.oz });
     }
   }
@@ -3582,8 +3639,11 @@ var World = class {
     if (m.hp <= 0) this.kill(m, m.fallYaw);
     else {
       m.bleed += m.squad ? 0.9 : 2;
-      if (m.role === "guard") raise(this, m, b.by, 40);
-      else if (m !== this.me && !again) this.say(m.role === "sniper" ? "Sniper" : "Spotter", "I'm hit!");
+      if (m.role === "guard") {
+        m.suppressed = 1.5;
+        m.brain.track = 0;
+        raise(this, m, b.by, 40);
+      } else if (m !== this.me && !again) this.say(m.role === "sniper" ? "Sniper" : "Spotter", "I'm hit!");
     }
   }
   kill(m, yaw) {

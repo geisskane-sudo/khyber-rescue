@@ -8,6 +8,8 @@ import type { P } from '../map/compound';
 
 /** how far a man standing still in the open is noticed */
 const SIGHT = { night: 75, dawn: 190, day: 420 };
+/** how much wilder his first shots are than his settled ones */
+const HURRY = 7;
 const mood = (g: Man, m: Mood, w: World) => { const b = g.brain!; if (b.mood !== m) { b.mood = m; b.moodT = w.time; b.goal = null; g.path = []; } };
 const about = (w: World, p: P, e: number): P => ({ x: p.x + w.rng.gauss() * e, z: p.z + w.rng.gauss() * e });
 
@@ -96,21 +98,39 @@ export function think(w: World, g: Man, dt: number) {
   }
   g.aim = true;
   if (see) {
-    const d = Math.hypot(see.x - g.x, see.z - g.z); turn(g, Math.atan2(see.x - g.x, see.z - g.z), dt, 8); w.move(g, 0, 0, dt); g.stance = d > 25 && w.time - g.shotT < 4 ? 1 : 0; shoot(w, g, see.chest(), d, 1, dt);
+    const d = Math.hypot(see.x - g.x, see.z - g.z); turn(g, Math.atan2(see.x - g.x, see.z - g.z), dt, 8); if (!b.cover) w.move(g, 0, 0, dt); g.stance = d > 25 && w.time - g.shotT < 4 ? 1 : 0; settle(g, see, dt); if (myTurn(w, g, d)) { b.cover = null; if (g.suppressed > 0.7) g.stance = 1; shoot(w, g, see.chest(), d, 1, dt, see); } else shelter(w, g, see, dt);
   } else if (p) {
+    b.cover = null; b.track = Math.max(0, b.track - dt * 0.5);
     const d = Math.hypot(p.x - g.x, p.z - g.z);
-    if (since < 6 && d < 260) { turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 6); w.move(g, 0, 0, dt); if (g.id % 2) shoot(w, g, { x: p.x, y: w.space.y(p.x, p.z) + 0.6, z: p.z }, d, 2.4, dt); else g.stance = 1; }
+    if (since < 6 && d < 260) { turn(g, Math.atan2(p.x - g.x, p.z - g.z), dt, 6); w.move(g, 0, 0, dt); if (g.id % 2 && myTurn(w, g, d)) shoot(w, g, { x: p.x, y: w.space.y(p.x, p.z) + 0.6, z: p.z }, d, 2.4, dt); else g.stance = 1; }
     else if (post.role === 'sentry' && (g.perch || g.id % 3 === 0)) { w.move(g, 0, 0, dt); g.stance = 1; turn(g, Math.atan2(p.x - g.x, p.z - g.z) + Math.sin(w.time * 0.5 + g.id) * 0.5, dt, 3); }
     else if (w.go(g, p.x + (g.id % 5 - 2) * 9, p.z + (g.id % 3 - 1) * 9, 3.4, dt, 8)) mood(g, 'search', w); else { g.stance = 0; if (g.path[0]) turn(g, Math.atan2(g.path[0].x - g.x, g.path[0].z - g.z), dt, 5); }
     if (since > 70) mood(g, 'search', w);
   } else { w.move(g, 0, 0, dt); g.stance = 1; turn(g, b.look, dt, 2); b.lookT -= dt; if (b.lookT <= 0) { b.lookT = 1.5; b.look = g.yaw + (w.rng.next() * 2 - 1) * 2; } if (w.time - b.moodT > 40) mood(g, 'search', w); }
 }
-function shoot(w: World, g: Man, at: { x: number; y: number; z: number }, d: number, wild: number, dt: number) {
+/** he steadies the longer he has his man in view; a man who runs across him or throws himself down must be found afresh */
+function settle(g: Man, m: Man, dt: number) { const b = g.brain!; b.track = Math.abs(m.low - m.stance) > 0.15 ? Math.min(b.track, 0.6) : Math.min(12, b.track + dt * (g.suppressed > 0.4 ? 0.2 : 1)); }
+/** two men fire at a near enemy, three at a far one, by turns; the others keep down */
+function myTurn(w: World, g: Man, d: number) {
+  const b = g.brain!; if (b.fireT > w.time) return true; if (b.fireT > 0) { b.fireT = -1; b.restT = w.time + 1.5; } if (b.restT > w.time || g.reloadT || !g.mag && !g.spare) return false;
+  let n = 0; for (const o of w.guards) if (o !== g && o.alive && o.brain!.fireT > w.time) n++;
+  if (n >= (d < 60 ? 2 : 3)) return false; b.fireT = w.time + 4 + w.rng.next() * 3; return true;
+}
+/** out of his turn he gets behind something close at hand, or crouches where he is */
+function shelter(w: World, g: Man, m: Man, dt: number) {
+  const b = g.brain!, e = m.eye(); g.stance = 1; if (!g.mag) w.reload(g); if (g.perch) return;
+  if (w.time > b.coverT) {
+    b.coverT = w.time + 3; b.cover = null; let best = 13;
+    for (let i = 0; i < 12; i++) { const a = i * 0.524 + w.rng.next() * 0.5, r = 2 + w.rng.next() * 8, x = g.x + Math.sin(a) * r, z = g.z + Math.cos(a) * r; if (r < best && w.pf.isPassable(x, z, 'foot') && Math.hypot(x - m.x, z - m.z) > 6 && w.space.sight(e.x, e.y, e.z, x, w.space.y(x, z) + 0.75, z) < 0.1) { best = r; b.cover = { x, z }; } }
+  }
+  if (b.cover) { const far = Math.hypot(b.cover.x - g.x, b.cover.z - g.z) > 0.8; if (far) g.stance = 0; w.go(g, b.cover.x, b.cover.z, 3.2, dt, 0.8); } else w.move(g, 0, 0, dt);
+}
+function shoot(w: World, g: Man, at: { x: number; y: number; z: number }, d: number, wild: number, dt: number, m?: Man) {
   const b = g.brain!; b.burstT -= dt; if (!g.mag) { w.reload(g); return; } if (g.reloadT || d > 420 || g.aimK < 0.8) return;
   if (b.burst <= 0) { if (b.burstT > 0) return; b.burst = 1 + Math.floor(w.rng.next() * 4); }
   if (g.cycleT) return; const e = g.eye(); if (w.space.sight(e.x, e.y, e.z, at.x, at.y + 0.2, at.z) < 0.05) return;
-  // how well he shoots: by the range, the light, and how lately he found his mark
-  const s = solveCache(g, d), err = (0.0055 + (w.setup.light === 'night' ? 0.0045 : 0)) * wild * (1 + 0.8 * Math.max(0, 1 - (w.time - b.moodT) / 6)), dx = at.x - e.x, dz = at.z - e.z;
+  // how well he shoots: by the range (open sights are poor beyond 100 m), the light, how long he has had his mark, how it moves across him, and what is coming back at him
+  const dx = at.x - e.x, dz = at.z - e.z, across = m ? Math.abs(m.vx * dz - m.vz * dx) / Math.max(1, d) : 0, s = solveCache(g, d), err = (0.0055 + (w.setup.light === 'night' ? 0.0045 : 0)) * wild * (1 + HURRY * Math.exp(-b.track / 2.2)) * (1 + across * 0.45) * (1 + Math.max(0, d - 100) / 120) * (1 + g.suppressed * 1.5);
   w.fire(g, Math.atan2(dx, dz) + w.rng.gauss() * err, Math.atan2(at.y - e.y, d) + s + w.rng.gauss() * err * 0.7, null, true);
   if (--b.burst <= 0) b.burstT = 0.9 + w.rng.next() * 1.8 + d / 200;
 }

@@ -34,5 +34,11 @@ for (const [x, z] of spots) {
 { const w = mk(11); w.alarm(); run(w, 95); check(w.reinforced, 'ninety seconds on the radio brings more men'); const v = mk(11); v.alarm(); v.kill(v.guards[1], 0); run(v, 95); check(!v.reinforced, 'no radio operator, no help'); }
 // 8. your mate follows
 { const w = mk(13); put(w, 0, w.squad[0].x, w.squad[0].z, 0); w.other.order.kind = 'follow'; w.input.yaw = Math.PI; w.input.f = 1; run(w, 40); check(Math.hypot(w.me.x - w.other.x, w.me.z - w.other.z) < 12, 'your mate keeps up'); }
+// 9. caught close up by one man you have a few seconds, but not if you stand there; and a crowd does not all fire at once
+{ const t: number[] = []; for (let seed = 1; seed <= 10; seed++) { const w = mk(seed), g = w.guards[3], a = Math.PI / 4; w.guards = w.guards.filter(o => o.post!.role === 'leader' || o === g); w.guards[0].x = -700; w.guards[0].brain!.thinkT = 1e9; w.kill(w.squad[1], 0); w.squad[1].x = 700;
+    let x = 0, z = 0; for (let i = 0; i < 400; i++) { g.x = -500 + i % 20 * 25; g.z = -200 + Math.floor(i / 20) * 20; g.y = w.space.walkY(g.x, g.z); x = g.x + Math.sin(a) * 25; z = g.z + Math.cos(a) * 25; if (w.pf.isPassable(g.x, g.z, 'foot') && w.space.sight(g.x, g.y + 1.08, g.z, x, w.space.walkY(x, z) + 1.25, z) > 0.95) break; }
+    put(w, 0, x, z, 0); g.yaw = a; const b = g.brain!; b.mood = 'alert'; b.sure = 1; b.last = { x, z }; b.lastT = 0; run(w, 30); t.push(w.squad[0].alive ? 30 : w.time); }
+  t.sort((a, b) => a - b); check(t[5] > 5 && t[5] < 14, `standing 25 m from one guard at night, you last ${t[5].toFixed(1)} s (${t[0].toFixed(1)} to ${t[9].toFixed(1)})`); }
+{ const w = mk(7); put(w, 0, -224, -288, 0); put(w, 1, -226, -287, 0); let most = 0; run(w, 30, () => { most = Math.max(most, w.guards.filter(g => g.alive && g.brain!.fireT > w.time).length); }); check(most > 0 && most <= 3, `no more than three fire at once (${most})`); }
 { const w = mk(15), t = performance.now(); run(w, 20); console.log('ms per simulated second', ((performance.now() - t) / 20).toFixed(1)); w.alarm(); for (const g of w.guards) { g.brain!.mood = 'alert'; g.brain!.last = { x: w.me.x, z: w.me.z }; g.brain!.lastT = w.time; } const t2 = performance.now(); run(w, 20); console.log('  in a fight', ((performance.now() - t2) / 20).toFixed(1)); }
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

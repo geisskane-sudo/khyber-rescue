@@ -196,7 +196,7 @@ export class World {
         if (struck) { live = false; const x = p.x + (b.x - p.x) * end, y = p.y + (b.y - p.y) * end, z = p.z + (b.z - p.z) * end; this.wound(struck, b, part); this.emit({ type: 'blood', x, y, z }); }
         else if (h) {
           live = false; this.emit({ type: h.kind === 'ground' ? 'dust' : 'spark', x: h.x, y: h.y, z: h.z, k: b.w.id === 'rifle' ? 1.6 : 1 });
-          if (b.by.squad) for (const g of this.guards) if (g.alive && Math.hypot(g.x - h.x, g.z - h.z) < 9) { g.brain!.nerve += 1; hear(this, g.x, g.z, 1, 0, 1); }
+          if (b.by.squad) for (const g of this.guards) if (g.alive && Math.hypot(g.x - h.x, g.z - h.z) < 9) { g.brain!.nerve += 1; g.suppressed = Math.min(1.5, g.suppressed + 0.4); hear(this, g.x, g.z, 1, 0, 1); }
           if (!b.by.squad) for (const m of this.squad) if (Math.hypot(m.x - h.x, m.z - h.z) < 5) m.suppressed = Math.min(1.5, m.suppressed + 0.3);
         }
         if (!this.map.terrain.inBounds(b.x, b.z) || b.t > 5) live = false;
@@ -210,7 +210,7 @@ export class World {
   private whip(b: Bullet, m: Man, d: number) {
     if (supersonic(b) && (m === this.me || d < 25)) this.emit({ type: 'crack', x: m.x, y: m.y + 1.5, z: m.z, mine: m === this.me, k: 1 - d / 40 });
     if (!b.by.squad) { if (m.squad && d < 4) m.suppressed = Math.min(1.5, m.suppressed + 0.35); return; }
-    if (m.role === 'guard' && supersonic(b) && d < 28) { m.brain!.nerve += d < 5 ? 1 : 0.4; hear(this, m.x, m.z, 1, 0, 1, { x: b.ox, z: b.oz }); }
+    if (m.role === 'guard' && supersonic(b) && d < 28) { m.brain!.nerve += d < 5 ? 1 : 0.4; if (d < 6) m.suppressed = Math.min(1.5, m.suppressed + 0.6); hear(this, m.x, m.z, 1, 0, 1, { x: b.ox, z: b.oz }); }
   }
   /** the spotter calls the fall of shot */
   private splash(b: Bullet) {
@@ -226,7 +226,7 @@ export class World {
     const v = Math.hypot(b.vx, b.vy, b.vz) / b.w.mv, dmg = b.w.damage * (0.55 + 0.45 * v) * (part === 'head' ? 4 : part === 'legs' ? 0.65 : m.squad ? 0.8 : 1.1);
     const again = this.time - m.hitT < 5; m.hp -= dmg; m.hitT = this.time; m.fallYaw = Math.atan2(b.vx, b.vz); this.emit({ type: 'hurt', x: m.x, y: m.y + 1, z: m.z, mine: m === this.me });
     if (b.by.squad && m.role === 'guard') { this.stats.hits++; this.stats.longest = Math.max(this.stats.longest, Math.hypot(m.x - b.ox, m.z - b.oz)); }
-    if (m.hp <= 0) this.kill(m, m.fallYaw); else { m.bleed += m.squad ? 0.9 : 2; if (m.role === 'guard') raise(this, m, b.by, 40); else if (m !== this.me && !again) this.say(m.role === 'sniper' ? 'Sniper' : 'Spotter', 'I\'m hit!'); }
+    if (m.hp <= 0) this.kill(m, m.fallYaw); else { m.bleed += m.squad ? 0.9 : 2; if (m.role === 'guard') { m.suppressed = 1.5; m.brain!.track = 0; raise(this, m, b.by, 40); } else if (m !== this.me && !again) this.say(m.role === 'sniper' ? 'Sniper' : 'Spotter', 'I\'m hit!'); }
   }
   kill(m: Man, yaw: number) {
     if (!m.alive) return; m.alive = false; m.deadT = 0; m.fallYaw = yaw; m.hp = 0; m.aim = false;
